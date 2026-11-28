@@ -755,7 +755,7 @@ const App = {
     Shift.openDialog();
   },
   shiftBtnHtml() {
-    if (this.isAdmin()) { const n = Shift.openShifts().length; return `<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>الورديات${n ? ' (' + n + ')' : ''}`; }
+    if (this.isAdmin()) { const n = Shift.openShifts().length; return `<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>إغلاق وردية${n ? ' (' + n + ')' : ''}`; }
     return Shift.current()
       ? '<i class="fa-solid fa-lock text-lg text-slate-500"></i>الوردية مفتوحة'
       : '<i class="fa-solid fa-door-open text-lg text-emerald-400"></i>فتح وردية';
@@ -814,7 +814,7 @@ const Shift = {
       <p class="text-sm text-slate-400 mb-3">كل كاشير يعمل على وردية خاصة به، وتبقى مفتوحة بحركاتها المالية حتى تغلقها أنت من هنا.</p>
       ${rows || '<div class="text-center text-slate-500 py-6">لا توجد ورديات مفتوحة</div>'}
       ${mine ? '' : '<div class="mt-4"><button class="btn-success" data-open-mine><i class="fa-solid fa-door-open"></i> فتح وردية لحسابي</button></div>'}`,
-      { title: 'إدارة الورديات (المدير)', icon: 'fa-cash-register', size: 'max-w-xl' });
+      { title: 'إغلاق وردية — الورديات المفتوحة', icon: 'fa-cash-register', size: 'max-w-xl' });
     $$('[data-close-sh]', w).forEach(b => b.onclick = () => { Modal.close(); setTimeout(() => this.closeDialog(b.dataset.closeSh), 50); });
     const om = $('[data-open-mine]', w); if (om) om.onclick = () => { Modal.close(); setTimeout(() => this.openDialog(), 50); };
   },
@@ -883,11 +883,14 @@ const Shift = {
       <div class="text-sm mt-2" data-diff></div>
       <label class="lbl mt-3">ملاحظات</label><input class="inp" data-note>
       <div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button>
+      <button class="btn-ghost" data-print><i class="fa-solid fa-print"></i> طباعة</button>
       <button class="btn-warn" data-ok><i class="fa-solid fa-lock"></i> إغلاق الوردية وطباعة التقرير</button></div>`,
       { title: 'إغلاق الوردية', icon: 'fa-cash-register', size: 'max-w-md' });
     const inp = $('[data-cash]', w);
     const upd = () => { const d = round((+inp.value || 0) - s.expected); $('[data-diff]', w).innerHTML = `الفرق: <b class="num ${d < 0 ? 'text-rose-400' : d > 0 ? 'text-amber-300' : 'text-emerald-400'}">${money(d)}</b> ${d < 0 ? '(عجز)' : d > 0 ? '(زيادة)' : '(مطابق)'}`; };
     inp.oninput = upd; upd();
+    // طباعة الوضع الحالي للوردية دون إغلاقها (للمراجعة قبل الإغلاق)
+    $('[data-print]', w).onclick = () => { try { Printer.shiftReport(Object.assign({}, sh, { expected: s.expected, summary: s })); } catch (e) { console.error(e); toast('تعذرت الطباعة', 'error'); } };
     $('[data-ok]', w).onclick = async () => {
       if (openOf().length && !(await confirmBox(`${own ? 'لديك' : 'لدى ' + sh.userName} ${openOf().length} ${isQuick() ? 'فاتورة معلّقة' : 'طلب مفتوح'} لم تُدفع. هل تريد إغلاق الوردية رغم ذلك؟`, { ok: 'نعم، أغلق الوردية', danger: true }))) return;
       Object.assign(sh, { status: 'closed', closeAt: Date.now(), closeCash: +inp.value || 0, expected: s.expected, diff: round((+inp.value || 0) - s.expected), note: $('[data-note]', w).value, closedBy: App.user.name, summary: s });
