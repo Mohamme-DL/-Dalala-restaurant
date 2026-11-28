@@ -17,8 +17,13 @@ function put(col, rec, ctx) {
     const known = mem[rec.id];
     if (known && rec.dailyNo === known.from) rec.dailyNo = known.to;
     const day = dayKey(whenOf(rec));
-    const sameDay = r => r && r.id !== rec.id && r.dailyNo && dayKey(whenOf(r)) === day;
-    const all = [...(ctx.data.open || []), ...(ctx.data.orders || [])].filter(sameDay);
+    // numbering restarts per cashier shift/account: a record only conflicts with the same account's held orders
+    // and the same shift's sales (records without an account name keep the old same-day rule)
+    const base = r => r && r.id !== rec.id && r.dailyNo && dayKey(whenOf(r)) === day;
+    const all = rec.userName
+      ? (ctx.data.open || []).filter(r => base(r) && (!r.userName || r.userName === rec.userName))
+          .concat(rec.shiftId ? (ctx.data.orders || []).filter(r => base(r) && r.shiftId === rec.shiftId) : [])
+      : [...(ctx.data.open || []), ...(ctx.data.orders || [])].filter(base);
     if (all.some(r => r.dailyNo === rec.dailyNo)) {
       const from = rec.dailyNo; rec.dailyNo = Math.max(0, ...all.map(r => +r.dailyNo || 0)) + 1;
       mem[rec.id] = { from, to: rec.dailyNo };

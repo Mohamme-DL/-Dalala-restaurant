@@ -53,7 +53,13 @@ namespace DalalaRestaurant
                 if (ctx.Renum.TryGetValue(id, out known) && J.Num(rec["dailyNo"]) == known.Item1) rec["dailyNo"] = known.Item2;
                 var day = DayKey(WhenOf(rec));
                 var all = new List<Dict>();
-                foreach (var key in new[] { "open", "orders" }) { var arr = J.L(J.Get(ctx.Data, key)); if (arr != null) foreach (var o in arr) { var r = J.D(o); if (r != null && J.Str(J.Get(r, "id")) != id && J.Truthy(J.Get(r, "dailyNo")) && DayKey(WhenOf(r)) == day) all.Add(r); } }
+                var uname = J.Str(J.Get(rec, "userName")); var shid = J.Str(J.Get(rec, "shiftId"));
+                foreach (var key in new[] { "open", "orders" }) { var arr = J.L(J.Get(ctx.Data, key)); if (arr != null) foreach (var o in arr) { var r = J.D(o); if (r == null || J.Str(J.Get(r, "id")) == id || !J.Truthy(J.Get(r, "dailyNo")) || DayKey(WhenOf(r)) != day) continue;
+                    if (uname.Length > 0) { // numbering restarts per cashier account/shift
+                        if (key == "open") { var ru = J.Str(J.Get(r, "userName")); if (ru.Length > 0 && ru != uname) continue; }
+                        else if (shid.Length == 0 || J.Str(J.Get(r, "shiftId")) != shid) continue;
+                    }
+                    all.Add(r); } }
                 if (all.Any(r => J.Num(r["dailyNo"]) == J.Num(rec["dailyNo"])))
                 {
                     var from = J.Num(rec["dailyNo"]); var to = Math.Max(0, all.Max(r => J.Num(r["dailyNo"]))) + 1; rec["dailyNo"] = (long)to; ctx.Renum[id] = Tuple.Create(from, to);
