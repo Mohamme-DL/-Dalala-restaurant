@@ -660,7 +660,7 @@ const App = {
     try { const s0 = S(); if (s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current();
       if (sh0) {
         // المعلّق يحتفظ برقمه (طلب 8 يبقى 8 ويُباع بـ 8)؛ والعدّاد يبدأ من 1، وإن وُجد معلّق يكمل بعد أعلى رقم معلّق (8 ← الجديد 9) فلا يتكرر رقم
-        const mine = DB.open.filter(o => !Shift.mgr() || !o.userName || o.userName === u.name);
+        const mine = DB.open.filter(o => (!Shift.mgr() && !isQuick()) || !o.userName || o.userName === u.name);
         sh0.dailyN = mine.reduce((m, o) => Math.max(m, +o.dailyNo || 0), 0);
       } } s0.lastUserId = u.id; } catch (e) { console.error(e); }
     logAct('تسجيل دخول');
@@ -679,7 +679,7 @@ const App = {
   async tryLock() {
     // البيع الفوري: لا يخرج الحساب وفي فواتيره معلّقات؛ يدفعها أو يلغيها أولاً
     if (isQuick()) {
-      const mine = () => DB.open.filter(o => !Shift.mgr() || !o.userName || o.userName === App.user.name);
+      const mine = () => myOpen();
       if (mine().length) {
         const draw = () => {
           const list = mine(), n = list.length;
@@ -776,7 +776,7 @@ const App = {
     this.updateOpenBadge(); this.updateShiftBadge();
   },
   updateOpenBadge() {
-    const n = DB.open.length, b = $('#openBadge');
+    const n = myOpen().length, b = $('#openBadge');
     b.textContent = n; b.classList.toggle('hidden', !n);
   },
   // زر الوردية أسفل القائمة: «فتح وردية» عند عدم وجود وردية مفتوحة، و«إغلاق الوردية» عند وجودها
@@ -830,6 +830,8 @@ const App = {
 /* =====================================================================
    Shifts (الورديات)
    ===================================================================== */
+// البيع الفوري: لكل حساب فواتيره المعلّقة الخاصة به (لا يرى معلّقات حساب آخر)؛ المطعم الكامل: طلبات الطاولات مشتركة
+const myOpen = () => (isQuick() && App.user) ? DB.open.filter(o => !o.userName || o.userName === App.user.name) : DB.open;
 const Shift = {
   // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
   // الخيار في الإعدادات (managerShifts): مفعّل = لكل كاشير وردية خاصة ولا يغلقها إلا المدير؛ غير مفعّل = الوضع التقليدي: وردية واحدة يغلقها صاحب الحساب
@@ -901,7 +903,7 @@ const Shift = {
     if (this.mgr() && !App.isAdmin()) return toast('إغلاق الوردية من صلاحية المدير فقط', 'warning');
     const sh = shId ? DB.shifts.find(x => x.id === shId && x.status === 'open') : this.current();
     if (!sh) return S().requireShift ? this.openDialog() : toast('لا توجد وردية مفتوحة', 'warning');
-    const own = !this.mgr() || sh.userId === App.user.id, openOf = () => DB.open.filter(o => own || !o.userName || o.userName === sh.userName);
+    const own = !this.mgr() || sh.userId === App.user.id, openOf = () => DB.open.filter(o => (own && !isQuick()) || !o.userName || o.userName === sh.userName);
     const nOpen = openOf().length, openWord = isQuick() ? (nOpen === 1 ? 'فاتورة معلّقة' : nOpen === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة') : (nOpen === 1 ? 'طلب مفتوح' : nOpen === 2 ? 'طلبان مفتوحان' : 'طلبات مفتوحة');
     const s = this.summary(sh);
     const row = (k, v, c = '') => `<div class="flex justify-between py-1.5 border-b border-slate-800"><span class="text-slate-400">${k}</span><b class="num ${c}">${v}</b></div>`;
@@ -1007,11 +1009,11 @@ const POS = {
   /** شريط الطلبات المفتوحة: انتقال سريع بين الطاولات والطلبات */
   renderStrip() {
     const el = $('#openStrip'); if (!el) return;
-    if (!DB.open.length && !this.cur.editInv) { el.classList.add('hidden'); el.classList.remove('flex'); return; }
+    if (!myOpen().length && !this.cur.editInv) { el.classList.add('hidden'); el.classList.remove('flex'); return; }
     const c = this.cur;
     const chip = (id, label, sub, on) => `<button onclick="POS.switchTo('${id}')" class="press shrink-0 px-3 py-1.5 rounded-xl border text-xs font-bold whitespace-nowrap ${on ? 'bg-indigo-600 border-indigo-400 text-white' : 'bg-slate-800/80 border-slate-700 text-slate-300 hover:bg-slate-700'}">${esc(label)}${sub ? ` <span class="num opacity-80">${sub}</span>` : ''}</button>`;
     el.innerHTML = `<span class="text-[10px] text-slate-500 shrink-0"><i class="fa-solid fa-clock-rotate-left"></i> ${isQuick() ? 'المعلّقة' : 'المفتوحة'}</span>` +
-      DB.open.map(o => chip(o.id, isQuick() ? heldLabel(o) : o.type === 'dine' ? 'طاولة ' + tableName(o.tableId) : orderLabel(o), money(calcOrder(o).total, false), c.id === o.id && !c.editInv)).join('') +
+      myOpen().map(o => chip(o.id, isQuick() ? heldLabel(o) : o.type === 'dine' ? 'طاولة ' + tableName(o.tableId) : orderLabel(o), money(calcOrder(o).total, false), c.id === o.id && !c.editInv)).join('') +
       chip('new', '+ جديد', '', !c.id && !c.editInv);
     el.classList.remove('hidden'); el.classList.add('flex');
   },
@@ -1406,7 +1408,7 @@ const POS = {
     const i = DB.open.findIndex(x => x.id === o.id);
     if (i >= 0) DB.open[i] = clone(o); else DB.open.push(clone(o));
     Store.save();
-    if (isQuick()) toast(`تم تعليق الفاتورة — ${heldLabel(o)} — ⚠ تنبيه: يوجد الآن ${DB.open.length} ${DB.open.length === 1 ? 'فاتورة معلّقة' : DB.open.length === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة'} لم تُدفع بعد`, 'warning'); else toast(`تم حفظ الطلب — ${orderLabel(o)}`, 'success'); this.toggleCart(false);
+    if (isQuick()) toast(`تم تعليق الفاتورة — ${heldLabel(o)} — ⚠ تنبيه: يوجد الآن ${myOpen().length} ${myOpen().length === 1 ? 'فاتورة معلّقة' : myOpen().length === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة'} لم تُدفع بعد`, 'warning'); else toast(`تم حفظ الطلب — ${orderLabel(o)}`, 'success'); this.toggleCart(false);
     this.cur = this.blank(o.type); this.tendered = ''; this.sel = null; this.render();
   },
   sendKitchen(o) {
