@@ -656,6 +656,8 @@ const App = {
   },
   login(u) {
     this.user = u; this.pin = '';
+    // وردية الكاشير تبقى مفتوحة بحركاتها، لكن إذا دخل حساب آخر بين خروجه وعودته يبدأ ترقيم الطلبات عنده من 1 (لا من آخر رقم)
+    try { const s0 = S(); if (Shift.mgr() && s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current(); if (sh0) sh0.dailyN = 0; } s0.lastUserId = u.id; } catch (e) { console.error(e); }
     logAct('تسجيل دخول');
     $('#loginScreen').classList.add('hidden');
     $('#app').classList.remove('hidden');
