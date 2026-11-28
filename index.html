@@ -694,7 +694,7 @@ const App = {
     $('#sidebar').innerHTML = NAV.filter(n => (!n.admin || this.isAdmin()) && (!n.perm || Perm.can(n.perm)) && !(n.full && isQuick()) && !(n.mat && !useMat())).map(n => `
       <button class="nav-btn ${this.view === n.id ? 'active' : ''}" onclick="App.go('${n.id}')"><i class="fa-solid ${n.icon} text-lg"></i>${n.name}</button>`).join('') +
       `<div class="flex-1"></div>
-       <button class="nav-btn" id="navShiftBtn" onclick="Shift.current() ? Shift.closeDialog() : Shift.openDialog()">${this.shiftBtnHtml()}</button>
+       <button class="nav-btn" id="navShiftBtn" onclick="App.shiftBtn()">${this.shiftBtnHtml()}</button>
        <div class="text-center text-[9px] text-slate-600 py-1">v${APP_VERSION}</div>`;
   },
   applyMode() {
@@ -749,9 +749,15 @@ const App = {
     b.textContent = n; b.classList.toggle('hidden', !n);
   },
   // زر الوردية أسفل القائمة: «فتح وردية» عند عدم وجود وردية مفتوحة، و«إغلاق الوردية» عند وجودها
+  shiftBtn() {
+    if (App.isAdmin()) return Shift.manage();
+    if (Shift.current()) return toast('إغلاق الوردية من صلاحية المدير', 'warning');
+    Shift.openDialog();
+  },
   shiftBtnHtml() {
+    if (this.isAdmin()) { const n = Shift.openShifts().length; return `<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>الورديات${n ? ' (' + n + ')' : ''}`; }
     return Shift.current()
-      ? '<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>إغلاق الوردية'
+      ? '<i class="fa-solid fa-lock text-lg text-slate-500"></i>الوردية مفتوحة'
       : '<i class="fa-solid fa-door-open text-lg text-emerald-400"></i>فتح وردية';
   },
   updateShiftBadge() {
@@ -793,7 +799,25 @@ const App = {
    Shifts (الورديات)
    ===================================================================== */
 const Shift = {
-  current() { return DB.shifts.find(s => s.status === 'open'); },
+  // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
+  current() { const u = App.user; return u ? DB.shifts.find(s => s.status === 'open' && s.userId === u.id) : undefined; },
+  openShifts() { return DB.shifts.filter(s => s.status === 'open'); },
+  // نافذة المدير: كل الورديات المفتوحة (للكاشيرية ولحسابه) مع إغلاق كل منها
+  manage() {
+    if (!App.isAdmin()) return toast('إغلاق الورديات من صلاحية المدير فقط', 'warning');
+    const list = this.openShifts(), mine = this.current();
+    const rows = list.map(sh => { const m = this.summary(sh); return `<div class="flex items-center gap-3 py-2.5 border-b border-slate-800" data-row="${sh.id}">
+        <div class="flex-1 min-w-0"><div class="font-bold">${esc(sh.userName)}${sh.userId === App.user.id ? ' <span class="text-xs text-slate-400">(أنت)</span>' : ''}</div>
+        <div class="text-xs text-slate-400">منذ ${fmtDT(sh.openAt)} — ${m.count} فاتورة — مبيعات ${money(m.sales)} — النقد المتوقع ${money(m.expected)}</div></div>
+        <button class="btn-warn" data-close-sh="${sh.id}"><i class="fa-solid fa-lock"></i> إغلاق</button></div>`; }).join('');
+    const w = Modal.open(`
+      <p class="text-sm text-slate-400 mb-3">كل كاشير يعمل على وردية خاصة به، وتبقى مفتوحة بحركاتها المالية حتى تغلقها أنت من هنا.</p>
+      ${rows || '<div class="text-center text-slate-500 py-6">لا توجد ورديات مفتوحة</div>'}
+      ${mine ? '' : '<div class="mt-4"><button class="btn-success" data-open-mine><i class="fa-solid fa-door-open"></i> فتح وردية لحسابي</button></div>'}`,
+      { title: 'إدارة الورديات (المدير)', icon: 'fa-cash-register', size: 'max-w-xl' });
+    $$('[data-close-sh]', w).forEach(b => b.onclick = () => { Modal.close(); setTimeout(() => this.closeDialog(b.dataset.closeSh), 50); });
+    const om = $('[data-open-mine]', w); if (om) om.onclick = () => { Modal.close(); setTimeout(() => this.openDialog(), 50); };
+  },
   openDialog() {
     const w = Modal.open(`
       <p class="text-sm text-slate-400 mb-3">أدخل رصيد الصندوق الافتتاحي (العهدة) لبدء الوردية.</p>
@@ -834,10 +858,12 @@ const Shift = {
       expected: round(sh.openCash + cash + debtCash - exp - drv)
     };
   },
-  closeDialog() {
-    const sh = this.current();
+  closeDialog(shId) {
+    if (!App.isAdmin()) return toast('إغلاق الوردية من صلاحية المدير فقط', 'warning');
+    const sh = shId ? DB.shifts.find(x => x.id === shId && x.status === 'open') : this.current();
     if (!sh) return S().requireShift ? this.openDialog() : toast('لا توجد وردية مفتوحة', 'warning');
-    const nOpen = DB.open.length, openWord = isQuick() ? (nOpen === 1 ? 'فاتورة معلّقة' : nOpen === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة') : (nOpen === 1 ? 'طلب مفتوح' : nOpen === 2 ? 'طلبان مفتوحان' : 'طلبات مفتوحة');
+    const own = sh.userId === App.user.id, openOf = () => DB.open.filter(o => own || !o.userName || o.userName === sh.userName);
+    const nOpen = openOf().length, openWord = isQuick() ? (nOpen === 1 ? 'فاتورة معلّقة' : nOpen === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة') : (nOpen === 1 ? 'طلب مفتوح' : nOpen === 2 ? 'طلبان مفتوحان' : 'طلبات مفتوحة');
     const s = this.summary(sh);
     const row = (k, v, c = '') => `<div class="flex justify-between py-1.5 border-b border-slate-800"><span class="text-slate-400">${k}</span><b class="num ${c}">${v}</b></div>`;
     const w = Modal.open(`
@@ -863,13 +889,13 @@ const Shift = {
     const upd = () => { const d = round((+inp.value || 0) - s.expected); $('[data-diff]', w).innerHTML = `الفرق: <b class="num ${d < 0 ? 'text-rose-400' : d > 0 ? 'text-amber-300' : 'text-emerald-400'}">${money(d)}</b> ${d < 0 ? '(عجز)' : d > 0 ? '(زيادة)' : '(مطابق)'}`; };
     inp.oninput = upd; upd();
     $('[data-ok]', w).onclick = async () => {
-      if (DB.open.length && !(await confirmBox(`لديك ${DB.open.length} ${isQuick() ? 'فاتورة معلّقة' : 'طلب مفتوح'} لم تُدفع. هل تريد إغلاق الوردية رغم ذلك؟`, { ok: 'نعم، أغلق الوردية', danger: true }))) return;
+      if (openOf().length && !(await confirmBox(`${own ? 'لديك' : 'لدى ' + sh.userName} ${openOf().length} ${isQuick() ? 'فاتورة معلّقة' : 'طلب مفتوح'} لم تُدفع. هل تريد إغلاق الوردية رغم ذلك؟`, { ok: 'نعم، أغلق الوردية', danger: true }))) return;
       Object.assign(sh, { status: 'closed', closeAt: Date.now(), closeCash: +inp.value || 0, expected: s.expected, diff: round((+inp.value || 0) - s.expected), note: $('[data-note]', w).value, closedBy: App.user.name, summary: s });
-      logAct('إغلاق وردية', 'فرق ' + money(sh.diff)); S().dailyNo = { day: '', n: 0 }; Store.saveNow(); Backup.auto();
+      logAct('إغلاق وردية', 'فرق ' + money(sh.diff)); if (!this.openShifts().length) S().dailyNo = { day: '', n: 0 }; Store.saveNow(); Backup.auto();
       Modal.close(); App.updateShiftBadge();
       // نعود لشاشة الدخول فوراً، ثم يُطبع تقرير الوردية (نافذة الطباعة كانت تحجب الشاشة وتبدو كأن المنظومة انقفلت)
-      try { App.lock(); } catch (e) { console.error(e); }
-      toast('تم إغلاق الوردية', 'success');
+      if (own) { try { App.lock(); } catch (e) { console.error(e); } }
+      toast('تم إغلاق وردية ' + sh.userName, 'success');
       setTimeout(() => { try { Printer.shiftReport(sh); } catch (e) { console.error(e); toast('تعذرت طباعة تقرير الوردية', 'error'); } }, 350);
     };
   },
