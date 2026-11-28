@@ -678,6 +678,30 @@ const App = {
     Store.save();
   },
   async tryLock() {
+    // البيع الفوري: لا يخرج الحساب وفي فواتيره معلّقات؛ يدفعها أو يلغيها أولاً
+    if (isQuick()) {
+      const mine = () => DB.open.filter(o => !Shift.mgr() || !o.userName || o.userName === App.user.name);
+      if (mine().length) {
+        const draw = () => {
+          const list = mine(), n = list.length;
+          const w = Modal.open(`<div class="mb-3 p-3 rounded-xl border border-rose-500/50 bg-rose-500/10 text-sm"><div class="font-bold text-rose-300 mb-2"><i class="fa-solid fa-ban"></i> لا يمكن الخروج: لديك ${n === 1 ? 'فاتورة معلّقة' : n === 2 ? 'فاتورتان معلّقتان' : n + ' فواتير معلّقة'} لم تُدفع بعد. ادفعها أو الغِها أولاً.</div>
+            ${list.map(o => `<div class="flex items-center gap-2 py-1.5 border-t border-rose-500/20"><span class="flex-1 min-w-0 truncate text-slate-200">${esc(heldLabel(o))}</span><b class="num text-amber-300">${money(calcOrder(o).total)}</b><button class="btn-ghost text-xs text-rose-300" data-cancel-open="${o.id}"><i class="fa-solid fa-xmark"></i> إلغاء</button></div>`).join('')}</div>
+            <div class="flex justify-end mt-3"><button class="btn-ghost" data-close>رجوع</button></div>`, { title: 'فواتير معلّقة', icon: 'fa-triangle-exclamation', size: 'max-w-md' });
+          $$('[data-cancel-open]', w).forEach(b => b.onclick = async () => {
+            const o = DB.open.find(x => x.id === b.dataset.cancelOpen); if (!o) return;
+            if (!(await confirmBox(`إلغاء ${esc(heldLabel(o))} (${money(calcOrder(o).total)}) نهائياً؟`, { ok: 'إلغاء', danger: true }))) return;
+            DB.open = DB.open.filter(x => x.id !== o.id);
+            if (POS.cur && POS.cur.id === o.id) POS.cur = POS.blank();
+            logAct('إلغاء فاتورة معلّقة عند الخروج', heldLabel(o) + ' — ' + money(calcOrder(o).total, false));
+            Store.save(); try { App.updateOpenBadge(); POS.render(); } catch (e) {}
+            Modal.close();
+            if (mine().length) setTimeout(draw, 50); else { toast('لا توجد فواتير معلّقة', 'success'); }
+          });
+        };
+        return draw();
+      }
+      return this.lock();
+    }
     const n = DB.open.length;
     if (n) {
       const what = isQuick() ? (n === 1 ? 'فاتورة معلّقة' : n === 2 ? 'فاتورتان معلّقتان' : n + ' فواتير معلّقة') : (n === 1 ? 'طلب مفتوح' : n === 2 ? 'طلبان مفتوحان' : n + ' طلبات مفتوحة');
