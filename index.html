@@ -657,7 +657,13 @@ const App = {
   login(u) {
     this.user = u; this.pin = '';
     // الوردية تبقى مفتوحة بحركاتها، لكن إذا دخل حساب آخر بين خروجه وعودته يبدأ ترقيم الطلبات عنده من 1 (لا من آخر رقم)
-    try { const s0 = S(); if (s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current(); if (sh0) sh0.dailyN = 0; } s0.lastUserId = u.id; } catch (e) { console.error(e); }
+    try { const s0 = S(); if (s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current();
+      if (sh0) {
+        // نعيد ترقيم الطلبات/الفواتير المعلّقة بدءاً من 1 (حسب وقت إنشائها) ويستمر العدّاد بعدها فلا يتكرر رقم
+        const mine = DB.open.filter(o => !Shift.mgr() || !o.userName || o.userName === u.name).sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
+        mine.forEach((o, i) => { o.dailyNo = i + 1; });
+        sh0.dailyN = mine.length;
+      } } s0.lastUserId = u.id; } catch (e) { console.error(e); }
     logAct('تسجيل دخول');
     $('#loginScreen').classList.add('hidden');
     $('#app').classList.remove('hidden');
