@@ -1175,7 +1175,7 @@ const POS = {
     const t = parseFloat(this.tendered), c = calcOrder(this.cur);
     if (this.lastChange && !this.cur.items.length && !t) {
       const L = this.lastChange;
-      $('#changeDue').innerHTML = `<span class="text-slate-400">آخر فاتورة ${L.no}:</span> <b class="text-amber-300 text-sm">الباقي ${money(L.change)}</b> <button onclick="Printer.receipt(DB.orders.find(x=>x.id==='${L.id}'))" class="text-sky-300 underline mr-1">طباعة</button>`;
+      $('#changeDue').innerHTML = `<span class="text-slate-400">آخر ${L.dailyNo ? 'طلب ' + L.dailyNo : 'فاتورة ' + L.no}:</span> <b class="text-amber-300 text-sm">الباقي ${money(L.change)}</b> <button onclick="Printer.receipt(DB.orders.find(x=>x.id==='${L.id}'))" class="text-sky-300 underline mr-1">طباعة</button>`;
       return;
     }
     $('#changeDue').innerHTML = t && c.total ? (t >= c.total ? `الباقي: <b class="text-amber-300">${money(t - c.total)}</b>` : `<span class="text-rose-400">ناقص ${money(c.total - t)}</span>`) : '';
@@ -1535,7 +1535,7 @@ const POS = {
     if (isQuick() && !S().quickPopup) {
       this.lastChange = inv;
       this.updateTender();
-      toast(inv.change ? `تم الدفع ✓ — الباقي للزبون: ${money(inv.change)}` : `تم الدفع ✓ — فاتورة ${inv.no}`, 'success');
+      toast(inv.change ? `تم الدفع ✓ — الباقي للزبون: ${money(inv.change)}` : `تم الدفع ✓ — ${inv.dailyNo ? 'طلب رقم ' + inv.dailyNo : 'فاتورة ' + inv.no}`, 'success');
     } else this.successModal(inv);
   },
   successModal(inv) {
@@ -1543,7 +1543,7 @@ const POS = {
       <div class="text-center">
         <div class="w-16 h-16 mx-auto rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center mb-3"><i class="fa-solid fa-check text-3xl text-emerald-400"></i></div>
         <h3 class="text-xl font-bold mb-1">تم الدفع بنجاح</h3>
-        <p class="text-slate-400 text-sm mb-4">فاتورة رقم <b class="num text-sky-300">${inv.no}</b> — رقم الطلب <b class="num text-sky-300">${inv.dailyNo}</b></p>
+        <p class="text-slate-400 text-sm mb-4">${inv.dailyNo ? `رقم الطلب <b class="num text-sky-300 text-lg">${inv.dailyNo}</b> — ` : ''}فاتورة رقم <b class="num text-sky-300">${inv.no}</b></p>
         <div class="grid grid-cols-2 gap-2 text-sm mb-4">
           <div class="card p-3"><div class="text-slate-400 text-xs">الإجمالي</div><div class="num font-bold text-lg text-emerald-400">${money(inv.total)}</div></div>
           <div class="card p-3"><div class="text-slate-400 text-xs">الباقي للزبون</div><div class="num font-bold text-2xl text-amber-300">${money(inv.change)}</div></div>
