@@ -111,7 +111,7 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
       <button id="kbdBtn" onclick="Kbd.toggle()" title="لوحة المفاتيح على الشاشة (إظهار / إخفاء)" class="hidden w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"><i class="fa-solid fa-keyboard"></i></button>
       <button onclick="App.toggleFullscreen()" title="ملء الشاشة" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"><i class="fa-solid fa-expand"></i></button>
       <button id="themeBtn" onclick="Theme.toggle()" title="الوضع الليلي / الفاتح" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300"><i class="fa-solid fa-sun"></i></button>
-      <button onclick="App.lock()" title="قفل / تبديل المستخدم" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-rose-900/50 border border-slate-700 text-rose-300"><i class="fa-solid fa-lock"></i></button>
+      <button onclick="App.tryLock()" title="قفل / تبديل المستخدم" class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-rose-900/50 border border-slate-700 text-rose-300"><i class="fa-solid fa-lock"></i></button>
     </div>
   </header>
 
@@ -668,6 +668,15 @@ const App = {
     if (!S().modeChosen && u.role === 'admin') this.chooseMode(true);
     else if (S().requireShift && !Shift.current()) Shift.openDialog();
     Store.save();
+  },
+  async tryLock() {
+    const n = DB.open.length;
+    if (n) {
+      const what = isQuick() ? (n === 1 ? 'فاتورة معلّقة' : n === 2 ? 'فاتورتان معلّقتان' : n + ' فواتير معلّقة') : (n === 1 ? 'طلب مفتوح' : n === 2 ? 'طلبان مفتوحان' : n + ' طلبات مفتوحة');
+      const msg = `يوجد لديك ${what} لم تُدفع بعد. هل تريد الخروج إلى صفحة الدخول؟`;
+      if (!(await confirmBox(msg, { ok: 'خروج', title: isQuick() ? 'فواتير معلّقة' : 'طلبات مفتوحة' }))) return;
+    }
+    this.lock();
   },
   lock() {
     if (Modal.isOpen) Modal.closeAll();
