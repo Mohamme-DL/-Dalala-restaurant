@@ -941,7 +941,9 @@ function nextInvNo() {
   s.nextInvoice = n + 1; return n;
 }
 function nextDailyNo() {
-  // يبدأ العدّاد من 1 بعد كل إغلاق وردية (يُصفَّر في Shift.close)
+  // لكل وردية عدّاد طلبات خاص بها: يبدأ من 1 مع كل وردية جديدة، ويستمر من حيث توقف إن عاد الكاشير لورديته المفتوحة
+  const sh = Shift.current();
+  if (sh) return sh.dailyN = (sh.dailyN || 0) + 1;
   const s = S();
   if (!s.dailyNo) s.dailyNo = { day: '', n: 0 };
   return ++s.dailyNo.n;
