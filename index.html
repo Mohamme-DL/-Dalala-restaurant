@@ -856,7 +856,7 @@ const Shift = {
     $('[data-ok]', w).onclick = async () => {
       if (DB.open.length && !(await confirmBox(`لديك ${DB.open.length} ${isQuick() ? 'فاتورة معلّقة' : 'طلب مفتوح'} لم تُدفع. هل تريد إغلاق الوردية رغم ذلك؟`, { ok: 'نعم، أغلق الوردية', danger: true }))) return;
       Object.assign(sh, { status: 'closed', closeAt: Date.now(), closeCash: +inp.value || 0, expected: s.expected, diff: round((+inp.value || 0) - s.expected), note: $('[data-note]', w).value, closedBy: App.user.name, summary: s });
-      logAct('إغلاق وردية', 'فرق ' + money(sh.diff)); Store.saveNow(); Backup.auto();
+      logAct('إغلاق وردية', 'فرق ' + money(sh.diff)); S().dailyNo = { day: '', n: 0 }; Store.saveNow(); Backup.auto();
       Modal.close(); App.updateShiftBadge();
       // نعود لشاشة الدخول فوراً، ثم يُطبع تقرير الوردية (نافذة الطباعة كانت تحجب الشاشة وتبدو كأن المنظومة انقفلت)
       try { App.lock(); } catch (e) { console.error(e); }
@@ -906,8 +906,9 @@ function nextInvNo() {
   s.nextInvoice = n + 1; return n;
 }
 function nextDailyNo() {
-  const s = S(), k = dayKey(Date.now());
-  if (s.dailyNo.day !== k) s.dailyNo = { day: k, n: 0 };
+  // يبدأ العدّاد من 1 بعد كل إغلاق وردية (يُصفَّر في Shift.close)
+  const s = S();
+  if (!s.dailyNo) s.dailyNo = { day: '', n: 0 };
   return ++s.dailyNo.n;
 }
 function tableName(id) { const t = DB.tables.find(x => x.id === id); return t ? t.name : '-'; }
