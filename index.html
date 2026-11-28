@@ -750,14 +750,15 @@ const App = {
   },
   // زر الوردية أسفل القائمة: «فتح وردية» عند عدم وجود وردية مفتوحة، و«إغلاق الوردية» عند وجودها
   shiftBtn() {
+    if (!Shift.mgr()) return Shift.current() ? Shift.closeDialog() : Shift.openDialog();
     if (App.isAdmin()) return Shift.manage();
     if (Shift.current()) return toast('إغلاق الوردية من صلاحية المدير', 'warning');
     Shift.openDialog();
   },
   shiftBtnHtml() {
-    if (this.isAdmin()) { const n = Shift.openShifts().length; return `<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>إغلاق وردية${n ? ' (' + n + ')' : ''}`; }
+    if (Shift.mgr() && this.isAdmin()) { const n = Shift.openShifts().length; return `<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>إغلاق وردية${n ? ' (' + n + ')' : ''}`; }
     return Shift.current()
-      ? '<i class="fa-solid fa-lock text-lg text-slate-500"></i>الوردية مفتوحة'
+      ? (Shift.mgr() ? '<i class="fa-solid fa-lock text-lg text-slate-500"></i>الوردية مفتوحة' : '<i class="fa-solid fa-cash-register text-lg text-amber-400"></i>إغلاق الوردية')
       : '<i class="fa-solid fa-door-open text-lg text-emerald-400"></i>فتح وردية';
   },
   updateShiftBadge() {
@@ -800,7 +801,12 @@ const App = {
    ===================================================================== */
 const Shift = {
   // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
-  current() { const u = App.user; return u ? DB.shifts.find(s => s.status === 'open' && s.userId === u.id) : undefined; },
+  // الخيار في الإعدادات (managerShifts): مفعّل = لكل كاشير وردية خاصة ولا يغلقها إلا المدير؛ غير مفعّل = الوضع التقليدي: وردية واحدة يغلقها صاحب الحساب
+  mgr() { return !!S().managerShifts; },
+  current() {
+    const u = App.user; if (!u) return undefined;
+    return DB.shifts.find(s => s.status === 'open' && s.userId === u.id) || (this.mgr() ? undefined : DB.shifts.find(s => s.status === 'open'));
+  },
   // اسم صاحب الوردية كما كتبه المدير في حسابه (يتبع أي تعديل لاحق على الاسم)
   ownerName(sh) { const u = DB.users.find(x => x.id === sh.userId); return (u && u.name) || sh.userName; },
   openShifts() { return DB.shifts.filter(s => s.status === 'open'); },
@@ -861,10 +867,10 @@ const Shift = {
     };
   },
   closeDialog(shId) {
-    if (!App.isAdmin()) return toast('إغلاق الوردية من صلاحية المدير فقط', 'warning');
+    if (this.mgr() && !App.isAdmin()) return toast('إغلاق الوردية من صلاحية المدير فقط', 'warning');
     const sh = shId ? DB.shifts.find(x => x.id === shId && x.status === 'open') : this.current();
     if (!sh) return S().requireShift ? this.openDialog() : toast('لا توجد وردية مفتوحة', 'warning');
-    const own = sh.userId === App.user.id, openOf = () => DB.open.filter(o => own || !o.userName || o.userName === sh.userName);
+    const own = !this.mgr() || sh.userId === App.user.id, openOf = () => DB.open.filter(o => own || !o.userName || o.userName === sh.userName);
     const nOpen = openOf().length, openWord = isQuick() ? (nOpen === 1 ? 'فاتورة معلّقة' : nOpen === 2 ? 'فاتورتان معلّقتان' : 'فواتير معلّقة') : (nOpen === 1 ? 'طلب مفتوح' : nOpen === 2 ? 'طلبان مفتوحان' : 'طلبات مفتوحة');
     const s = this.summary(sh);
     const row = (k, v, c = '') => `<div class="flex justify-between py-1.5 border-b border-slate-800"><span class="text-slate-400">${k}</span><b class="num ${c}">${v}</b></div>`;
@@ -2569,6 +2575,7 @@ VIEWS.settings = (el) => {
       <div class="mt-3"><label class="lbl">رسوم التوصيل لمن؟</label><select class="inp" onchange="Cfg.v('deliveryFeeTo',this.value)"><option value="driver" ${(s.deliveryFeeTo || 'driver') === 'driver' ? 'selected' : ''}>لعامل التوصيل — لا تُضاف للفاتورة (يتفق عليها العامل مع الزبون مباشرة)</option><option value="restaurant" ${s.deliveryFeeTo === 'restaurant' ? 'selected' : ''}>للمطعم (عامل توصيل تابع للمطعم) — تُضاف للفاتورة وتُحسب دخلاً ضمن الربح</option></select><span class="block text-[11px] text-slate-500 mt-1">عند اختيار «لعامل التوصيل» لا تظهر رسوم التوصيل في الكاشير ولا في الفاتورة، ولا علاقة للمنظومة بها. «رسوم التوصيل الافتراضية» تُستخدم فقط عند اختيار «للمطعم». الفواتير السابقة تبقى كما سُجلت.</span></div>
       ${sw('serviceDineOnly', 'الخدمة على طلبات الصالة فقط')}
       ${sw('requireShift', 'إلزام فتح وردية قبل البيع', 'لتتبع النقد في الدرج ومطابقته عند الإغلاق')}
+      <label class="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800"><span><span class="text-sm">إغلاق الوردية من صلاحية المدير فقط</span><span class="block text-[11px] text-slate-500">عند التفعيل: لكل كاشير وردية خاصة تبقى مفتوحة بحركاتها المالية حتى يغلقها المدير من زر «إغلاق وردية»، ولا يستطيع الكاشير إغلاقها. عند الإيقاف: يغلق صاحب الحساب الوردية بنفسه.</span></span><label class="switch"><input type="checkbox" ${s.managerShifts ? 'checked' : ''} onchange="Cfg.v('managerShifts',this.checked);App.renderNav();App.updateShiftBadge();"><span></span></label></label>
       ${sw('useMaterials', 'متابعة المواد الخام والمشتريات', 'مفعّلة افتراضياً. عند الإيقاف: تختفي صفحة «المخزون والمشتريات» ووصفات الأصناف، ويُسجَّل كل شراء في المصروفات، ويُحسب الربح = المبيعات − المصروفات')}
       ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
     </div>
