@@ -801,13 +801,15 @@ const App = {
 const Shift = {
   // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
   current() { const u = App.user; return u ? DB.shifts.find(s => s.status === 'open' && s.userId === u.id) : undefined; },
+  // اسم صاحب الوردية كما كتبه المدير في حسابه (يتبع أي تعديل لاحق على الاسم)
+  ownerName(sh) { const u = DB.users.find(x => x.id === sh.userId); return (u && u.name) || sh.userName; },
   openShifts() { return DB.shifts.filter(s => s.status === 'open'); },
   // نافذة المدير: كل الورديات المفتوحة (للكاشيرية ولحسابه) مع إغلاق كل منها
   manage() {
     if (!App.isAdmin()) return toast('إغلاق الورديات من صلاحية المدير فقط', 'warning');
     const list = this.openShifts(), mine = this.current();
     const rows = list.map(sh => { const m = this.summary(sh); return `<div class="flex items-center gap-3 py-2.5 border-b border-slate-800" data-row="${sh.id}">
-        <div class="flex-1 min-w-0"><div class="font-bold">${esc(sh.userName)}${sh.userId === App.user.id ? ' <span class="text-xs text-slate-400">(أنت)</span>' : ''}</div>
+        <div class="flex-1 min-w-0"><div class="font-bold">${esc(this.ownerName(sh))}${sh.userId === App.user.id ? ' <span class="text-xs text-slate-400">(أنت)</span>' : ''}</div>
         <div class="text-xs text-slate-400">منذ ${fmtDT(sh.openAt)} — ${m.count} فاتورة — مبيعات ${money(m.sales)} — النقد المتوقع ${money(m.expected)}</div></div>
         <button class="btn-warn" data-close-sh="${sh.id}"><i class="fa-solid fa-lock"></i> إغلاق</button></div>`; }).join('');
     const w = Modal.open(`
@@ -869,7 +871,7 @@ const Shift = {
     const w = Modal.open(`
       ${nOpen ? `<div class="mb-3 p-3 rounded-xl border border-amber-500/50 bg-amber-500/10 text-amber-300 text-sm font-bold"><i class="fa-solid fa-triangle-exclamation"></i> تنبيه: لديك ${nOpen > 2 ? nOpen + ' ' : ''}${openWord} لم تُدفع بعد${isQuick() ? '. ادفعها أو الغِها قبل إغلاق الوردية.' : '.'}</div>` : ''}
       <div class="text-sm mb-4">
-        ${row('الكاشير', esc(sh.userName))}${row('بداية الوردية', fmtDT(sh.openAt))}
+        ${row('الكاشير', esc(this.ownerName(sh)))}${row('بداية الوردية', fmtDT(sh.openAt))}
         ${row('عدد الفواتير', s.count)}${row('الفواتير الملغاة', s.voids, 'text-rose-400')}
         ${row('إجمالي المبيعات', money(s.sales), 'text-emerald-400')}${row('الخصومات', money(s.discount))}
         ${row('مبيعات نقدية', money(s.cash))}${row('مبيعات بطاقة', money(s.card))}${s.credit ? row('مبيعات آجلة (ديون)', money(s.credit), 'text-amber-300') : ''}${s.debtCash ? row('تحصيل ديون نقداً', money(s.debtCash), 'text-emerald-400') : ''}${s.debtCard ? row('تحصيل ديون بطاقة', money(s.debtCard)) : ''}
@@ -893,7 +895,7 @@ const Shift = {
     $('[data-print]', w).onclick = () => { try { Printer.shiftReport(Object.assign({}, sh, { expected: s.expected, summary: s })); } catch (e) { console.error(e); toast('تعذرت الطباعة', 'error'); } };
     $('[data-ok]', w).onclick = async () => {
       if (openOf().length && !(await confirmBox(`${own ? 'لديك' : 'لدى ' + sh.userName} ${openOf().length} ${isQuick() ? 'فاتورة معلّقة' : 'طلب مفتوح'} لم تُدفع. هل تريد إغلاق الوردية رغم ذلك؟`, { ok: 'نعم، أغلق الوردية', danger: true }))) return;
-      Object.assign(sh, { status: 'closed', closeAt: Date.now(), closeCash: +inp.value || 0, expected: s.expected, diff: round((+inp.value || 0) - s.expected), note: $('[data-note]', w).value, closedBy: App.user.name, summary: s });
+      Object.assign(sh, { status: 'closed', closeAt: Date.now(), closeCash: +inp.value || 0, expected: s.expected, diff: round((+inp.value || 0) - s.expected), note: $('[data-note]', w).value, closedBy: App.user.name, summary: s, userName: this.ownerName(sh) });
       logAct('إغلاق وردية', 'فرق ' + money(sh.diff)); if (!this.openShifts().length) S().dailyNo = { day: '', n: 0 }; Store.saveNow(); Backup.auto();
       Modal.close(); App.updateShiftBadge();
       // نعود لشاشة الدخول فوراً، ثم يُطبع تقرير الوردية (نافذة الطباعة كانت تحجب الشاشة وتبدو كأن المنظومة انقفلت)
