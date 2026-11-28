@@ -987,7 +987,9 @@ function nextInvNo() {
 function nextDailyNo() {
   // لكل وردية عدّاد طلبات خاص بها: يبدأ من 1 مع كل وردية جديدة، ويستمر من حيث توقف إن عاد الكاشير لورديته المفتوحة
   const sh = Shift.current();
-  if (sh) return sh.dailyN = (sh.dailyN || 0) + 1;
+  // لا يتكرر رقم مع طلب/فاتورة معلّقة قائمة (مثلاً بقيت معلّقة بعد إغلاق الوردية): الجديد = أعلى رقم معلّق أو عدّاد الوردية، أيهما أكبر، + 1
+  const maxHeld = myOpen().reduce((m, o) => Math.max(m, +o.dailyNo || 0), 0);
+  if (sh) return sh.dailyN = Math.max(sh.dailyN || 0, maxHeld) + 1;
   const s = S();
   if (!s.dailyNo) s.dailyNo = { day: '', n: 0 };
   return ++s.dailyNo.n;
