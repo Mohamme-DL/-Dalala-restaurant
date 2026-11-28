@@ -57,7 +57,7 @@ namespace DalalaRestaurant
                 foreach (var key in new[] { "open", "orders" }) { var arr = J.L(J.Get(ctx.Data, key)); if (arr != null) foreach (var o in arr) { var r = J.D(o); if (r == null || J.Str(J.Get(r, "id")) == id || !J.Truthy(J.Get(r, "dailyNo")) || DayKey(WhenOf(r)) != day) continue;
                     if (uname.Length > 0) { // numbering restarts per cashier account/shift
                         if (key == "open") { var ru = J.Str(J.Get(r, "userName")); if (ru.Length > 0 && ru != uname) continue; }
-                        else if (shid.Length == 0 || J.Str(J.Get(r, "shiftId")) != shid) continue;
+                        else continue; // sold invoices may repeat a number after an account switch
                     }
                     all.Add(r); } }
                 if (all.Any(r => J.Num(r["dailyNo"]) == J.Num(rec["dailyNo"])))
