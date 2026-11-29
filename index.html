@@ -657,12 +657,12 @@ const App = {
   login(u) {
     this.user = u; this.pin = '';
     // الوردية تبقى مفتوحة بحركاتها، لكن إذا دخل حساب آخر بين خروجه وعودته يبدأ ترقيم الطلبات عنده من 1 (لا من آخر رقم)
-    try { const s0 = S(); if (s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current();
+    try { const s0 = S(); if (Shift.resetOnSwitch() && s0.lastUserId && s0.lastUserId !== u.id) { const sh0 = Shift.current();
       if (sh0) {
         // المعلّق يحتفظ برقمه (طلب 8 يبقى 8 ويُباع بـ 8)؛ والعدّاد يبدأ من 1، وإن وُجد معلّق يكمل بعد أعلى رقم معلّق (8 ← الجديد 9) فلا يتكرر رقم
         const mine = DB.open.filter(o => (!Shift.mgr() && !isQuick()) || !o.userName || o.userName === u.name);
         sh0.dailyN = mine.reduce((m, o) => Math.max(m, +o.dailyNo || 0), 0);
-      } } s0.lastUserId = u.id; } catch (e) { console.error(e); }
+      } } S().lastUserId = u.id; } catch (e) { console.error(e); }
     logAct('تسجيل دخول');
     $('#loginScreen').classList.add('hidden');
     $('#app').classList.remove('hidden');
@@ -835,7 +835,11 @@ const myOpen = () => (isQuick() && App.user) ? DB.open.filter(o => !o.userName |
 const Shift = {
   // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
   // الخيار في الإعدادات (managerShifts): مفعّل = لكل كاشير وردية خاصة ولا يغلقها إلا المدير؛ غير مفعّل = الوضع التقليدي: وردية واحدة يغلقها صاحب الحساب
-  mgr() { return !!S().managerShifts; },
+  // ثلاثة أوضاع (الإعدادات ← وضع إغلاق الوردية): classic = الكاشير يغلق ورديته والترقيم متتابع حتى الإغلاق؛
+  // manager = المدير فقط يغلق وكل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب؛ manager_reset = كالسابق وكذلك يرجع الترقيم إلى 1 عند تبديل الحساب
+  mode() { const m = S().shiftMode; return m === 'classic' || m === 'manager' || m === 'manager_reset' ? m : (S().managerShifts ? 'manager_reset' : 'classic'); },
+  mgr() { return this.mode() !== 'classic'; },
+  resetOnSwitch() { return this.mode() === 'manager_reset'; },
   current() {
     const u = App.user; if (!u) return undefined;
     return DB.shifts.find(s => s.status === 'open' && s.userId === u.id) || (this.mgr() ? undefined : DB.shifts.find(s => s.status === 'open'));
@@ -2610,7 +2614,11 @@ VIEWS.settings = (el) => {
       <div class="mt-3"><label class="lbl">رسوم التوصيل لمن؟</label><select class="inp" onchange="Cfg.v('deliveryFeeTo',this.value)"><option value="driver" ${(s.deliveryFeeTo || 'driver') === 'driver' ? 'selected' : ''}>لعامل التوصيل — لا تُضاف للفاتورة (يتفق عليها العامل مع الزبون مباشرة)</option><option value="restaurant" ${s.deliveryFeeTo === 'restaurant' ? 'selected' : ''}>للمطعم (عامل توصيل تابع للمطعم) — تُضاف للفاتورة وتُحسب دخلاً ضمن الربح</option></select><span class="block text-[11px] text-slate-500 mt-1">عند اختيار «لعامل التوصيل» لا تظهر رسوم التوصيل في الكاشير ولا في الفاتورة، ولا علاقة للمنظومة بها. «رسوم التوصيل الافتراضية» تُستخدم فقط عند اختيار «للمطعم». الفواتير السابقة تبقى كما سُجلت.</span></div>
       ${sw('serviceDineOnly', 'الخدمة على طلبات الصالة فقط')}
       ${sw('requireShift', 'إلزام فتح وردية قبل البيع', 'لتتبع النقد في الدرج ومطابقته عند الإغلاق')}
-      <label class="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800"><span><span class="text-sm">إغلاق الوردية من صلاحية المدير فقط</span><span class="block text-[11px] text-slate-500">عند التفعيل: لكل كاشير وردية خاصة تبقى مفتوحة بحركاتها المالية حتى يغلقها المدير من زر «إغلاق وردية»، ولا يستطيع الكاشير إغلاقها. عند الإيقاف: يغلق صاحب الحساب الوردية بنفسه.</span></span><label class="switch"><input type="checkbox" ${s.managerShifts ? 'checked' : ''} onchange="Cfg.v('managerShifts',this.checked);App.renderNav();App.updateShiftBadge();"><span></span></label></label>
+      <div class="py-2.5 border-b border-slate-800"><label class="lbl">وضع إغلاق الوردية وترقيم الطلبات</label><select class="inp" onchange="Cfg.shiftMode(this.value)">
+        <option value="classic" ${Shift.mode() === 'classic' ? 'selected' : ''}>١) تقليدي — الكاشير يغلق ورديته، والترقيم متتابع ولا يرجع إلى 1 إلا عند إغلاق الوردية</option>
+        <option value="manager" ${Shift.mode() === 'manager' ? 'selected' : ''}>٢) المدير فقط يغلق الوردية — كل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب فيرجع إلى 1</option>
+        <option value="manager_reset" ${Shift.mode() === 'manager_reset' ? 'selected' : ''}>٣) المدير فقط يغلق الوردية — ويرجع الترقيم إلى 1 أيضاً عند تبديل الحساب</option>
+      </select><span class="block text-[11px] text-slate-500 mt-1">الفواتير المعلّقة تبقى خاصة بكل حساب وتحتفظ برقمها في كل الأوضاع. في الوضعين ٢ و٣ تبقى وردية الكاشير مفتوحة بحركاتها المالية حتى يغلقها المدير من «إغلاق وردية».</span></div>
       ${sw('useMaterials', 'متابعة المواد الخام والمشتريات', 'مفعّلة افتراضياً. عند الإيقاف: تختفي صفحة «المخزون والمشتريات» ووصفات الأصناف، ويُسجَّل كل شراء في المصروفات، ويُحسب الربح = المبيعات − المصروفات')}
       ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
     </div>
@@ -3089,6 +3097,7 @@ const NotePre = {
 };
 
 const Cfg = {
+  shiftMode(v) { const s = S(); s.shiftMode = v; s.managerShifts = v !== 'classic'; Store.save(); App.renderNav(); App.updateShiftBadge(); toast('تم الحفظ', 'success'); },
   // ملاحظة تحت «طابعة الفواتير»: توضح أي طابعة ستُستعمل وتحذّر إن بدت طابعة A4
   prnNote() {
     const el = $('#prnNote'); if (!el) return;
