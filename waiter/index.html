@@ -207,7 +207,7 @@ function setDot() { document.querySelectorAll('.dot').forEach(d => d.classList.t
 /* ---------- العمليات (تُحفظ محليًا وتُرسل عند توفر الاتصال) ---------- */
 const openOf = tid => ((W.data && W.data.open) || []).find(o => o.tableId === tid && o.type === 'dine');
 const tableName = id => { const t = ((W.data && W.data.tables) || []).find(x => x.id === id); return t ? t.name : '-'; };
-function dayKey(ms) { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+function dayKey(ms) { const d = new Date((+ms || Date.now()) - (S().shiftMode === 'daily' ? (+S().dayCutoff || 0) : 0) * 3600e3), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
 function nextDailyNo(at) {
   const k = dayKey(at); let m = 0; const d = W.data;
   for (const o of (d.open || []).concat(d.orders || [])) if (o.dailyNo && dayKey(o.openedAt || o.createdAt || o.date || at) === k) m = Math.max(m, +o.dailyNo || 0);

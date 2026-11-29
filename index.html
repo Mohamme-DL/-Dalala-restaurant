@@ -835,10 +835,11 @@ const myOpen = () => (isQuick() && App.user) ? DB.open.filter(o => !o.userName |
 const Shift = {
   // لكل مستخدم وردية خاصة به؛ تبقى مفتوحة حتى يغلقها المدير (لا يستطيع الكاشير إغلاقها ثم فتحها من جديد)
   // الخيار في الإعدادات (managerShifts): مفعّل = لكل كاشير وردية خاصة ولا يغلقها إلا المدير؛ غير مفعّل = الوضع التقليدي: وردية واحدة يغلقها صاحب الحساب
-  // ثلاثة أوضاع (الإعدادات ← وضع إغلاق الوردية): classic = الكاشير يغلق ورديته والترقيم متتابع حتى الإغلاق؛
+  // أربعة أوضاع (الإعدادات ← وضع إغلاق الوردية): classic = الكاشير يغلق ورديته والترقيم متتابع حتى الإغلاق؛
   // manager = المدير فقط يغلق وكل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب؛ manager_reset = كالسابق وكذلك يرجع الترقيم إلى 1 عند تبديل الحساب
-  mode() { const m = S().shiftMode; return m === 'classic' || m === 'manager' || m === 'manager_reset' ? m : (S().managerShifts ? 'manager_reset' : 'classic'); },
-  mgr() { return this.mode() !== 'classic'; },
+  mode() { const m = S().shiftMode; return ['classic', 'manager', 'manager_reset', 'daily'].includes(m) ? m : (S().managerShifts ? 'manager_reset' : 'classic'); },
+  // الوضع ٤ (daily): ترقيم يومي متتابع لكل الحسابات؛ من يغلق الوردية يحدده الخيار الفرعي dailyClose (manager | cashier)
+  mgr() { const m = this.mode(); return m === 'daily' ? S().dailyClose !== 'cashier' : m !== 'classic'; },
   resetOnSwitch() { return this.mode() === 'manager_reset'; },
   current() {
     const u = App.user; if (!u) return undefined;
@@ -988,7 +989,14 @@ function nextInvNo() {
   while (used.has(n)) n++;
   s.nextInvoice = n + 1; return n;
 }
+// اليوم التجاري: يبدأ عند ساعة القطع التي يحددها المدير (0 = منتصف الليل)
+function bizDay(ms) { const d = new Date((+ms || Date.now()) - (+S().dayCutoff || 0) * 3600e3), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
 function nextDailyNo() {
+  // الوضع ٤: ترقيم يومي متتابع لكل الحسابات والورديات، يرجع إلى 1 عند بداية اليوم التجاري التالي فقط
+  if (Shift.mode() === 'daily') {
+    const k = bizDay(Date.now());
+    return DB.open.concat(DB.orders).reduce((m, o) => (o.dailyNo && bizDay(o.openedAt || o.createdAt || o.date) === k) ? Math.max(m, +o.dailyNo || 0) : m, 0) + 1;
+  }
   // لكل وردية عدّاد طلبات خاص بها: يبدأ من 1 مع كل وردية جديدة، ويستمر من حيث توقف إن عاد الكاشير لورديته المفتوحة
   const sh = Shift.current();
   // لا يتكرر رقم مع طلب/فاتورة معلّقة قائمة (مثلاً بقيت معلّقة بعد إغلاق الوردية): الجديد = أعلى رقم معلّق أو عدّاد الوردية، أيهما أكبر، + 1
@@ -2618,7 +2626,8 @@ VIEWS.settings = (el) => {
         <option value="classic" ${Shift.mode() === 'classic' ? 'selected' : ''}>١) تقليدي — الكاشير يغلق ورديته، والترقيم متتابع ولا يرجع إلى 1 إلا عند إغلاق الوردية</option>
         <option value="manager" ${Shift.mode() === 'manager' ? 'selected' : ''}>٢) المدير فقط يغلق الوردية — كل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب فيرجع إلى 1</option>
         <option value="manager_reset" ${Shift.mode() === 'manager_reset' ? 'selected' : ''}>٣) المدير فقط يغلق الوردية — ويرجع الترقيم إلى 1 أيضاً عند تبديل الحساب</option>
-      </select><span class="block text-[11px] text-slate-500 mt-1">الفواتير المعلّقة تبقى خاصة بكل حساب وتحتفظ برقمها في كل الأوضاع. في الوضعين ٢ و٣ تبقى وردية الكاشير مفتوحة بحركاتها المالية حتى يغلقها المدير من «إغلاق وردية».</span></div>
+              <option value="daily" ${Shift.mode() === 'daily' ? 'selected' : ''}>٤) ترقيم يومي متتابع لكل الحسابات — من أول طلب في الصباح إلى آخر طلب في المساء، ويرجع إلى 1 في اليوم التالي فقط</option>
+      </select>${Shift.mode() === 'daily' ? `<div class="grid grid-cols-2 gap-3 mt-3"><div><label class="lbl">من يغلق الوردية؟</label><select class="inp" onchange="Cfg.v('dailyClose',this.value);App.renderNav();App.updateShiftBadge();App.refresh()"><option value="manager" ${s.dailyClose !== 'cashier' ? 'selected' : ''}>المدير فقط (لكل كاشير وردية خاصة)</option><option value="cashier" ${s.dailyClose === 'cashier' ? 'selected' : ''}>الكاشير بنفسه</option></select></div><div><label class="lbl">ساعة بداية اليوم (يرجع الترقيم إلى 1)</label><select class="inp" onchange="Cfg.v('dayCutoff',+this.value)">${Array.from({ length: 12 }, (_, h) => `<option value="${h}" ${(+s.dayCutoff || 0) === h ? 'selected' : ''}>${h === 0 ? 'منتصف الليل (12:00 ص)' : h + ':00 صباحاً'}</option>`).join('')}</select></div></div>` : ''}<span class="block text-[11px] text-slate-500 mt-1">الفواتير المعلّقة تبقى خاصة بكل حساب وتحتفظ برقمها في كل الأوضاع. في الوضعين ٢ و٣ تبقى وردية الكاشير مفتوحة بحركاتها المالية حتى يغلقها المدير من «إغلاق وردية».</span></div>
       ${sw('useMaterials', 'متابعة المواد الخام والمشتريات', 'مفعّلة افتراضياً. عند الإيقاف: تختفي صفحة «المخزون والمشتريات» ووصفات الأصناف، ويُسجَّل كل شراء في المصروفات، ويُحسب الربح = المبيعات − المصروفات')}
       ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
     </div>
@@ -3097,7 +3106,7 @@ const NotePre = {
 };
 
 const Cfg = {
-  shiftMode(v) { const s = S(); s.shiftMode = v; s.managerShifts = v !== 'classic'; Store.save(); App.renderNav(); App.updateShiftBadge(); toast('تم الحفظ', 'success'); },
+  shiftMode(v) { const s = S(); s.shiftMode = v; s.managerShifts = Shift.mgr(); Store.save(); App.renderNav(); App.updateShiftBadge(); App.refresh(); toast('تم الحفظ', 'success'); },
   // ملاحظة تحت «طابعة الفواتير»: توضح أي طابعة ستُستعمل وتحذّر إن بدت طابعة A4
   prnNote() {
     const el = $('#prnNote'); if (!el) return;
@@ -3108,7 +3117,7 @@ const Cfg = {
     else { const r = Printer.autoPick(); if (r.dev) { t = 'تلقائي: ستُطبع الفواتير على «' + r.dev + '». التقارير والمصروفات والمشتريات: A4 أو حرارية حسب ما تختار عند الطباعة.'; c = ok; } else if (r.win) { t = '⚠ لم تُكتشف طابعة حرارية بين الطابعات المثبتة — اختر «طابعة الفواتير» يدوياً.'; c = bad; } else t = 'ستُستخدم طابعة ويندوز الوحيدة المثبتة. اختر الطابعة الحرارية يدوياً للتأكد.'; }
     el.style.color = c; el.textContent = t;
   },
-  v(k, val) { S()[k] = val; if (k === 'nextInvoice') { S().nextInvoice = Math.max(1, parseInt(val) || 1); S().invoiceResetAt = Date.now(); } Store.save(); if (['name', 'logo'].includes(k)) App.brand(); if (['silentPrint', 'decimals', 'currency'].includes(k)) App.refresh(); if (k === 'useMaterials') App.renderNav(); if (k === 'deliveryFeeTo' && window.POS && POS.cur && POS.renderOrder) try { POS.renderOrder(); } catch (e) {} toast('تم الحفظ', 'success'); },
+  v(k, val) { S()[k] = val; if (k === 'nextInvoice') { S().nextInvoice = Math.max(1, parseInt(val) || 1); S().invoiceResetAt = Date.now(); } Store.save(); if (['name', 'logo'].includes(k)) App.brand(); if (['silentPrint', 'decimals', 'currency'].includes(k)) App.refresh(); if (k === 'useMaterials' || k === 'dailyClose') App.renderNav(); if (k === 'deliveryFeeTo' && window.POS && POS.cur && POS.renderOrder) try { POS.renderOrder(); } catch (e) {} toast('تم الحفظ', 'success'); },
   async logo(inp) { const f = inp.files[0]; if (!f) return; S().logo = await resizeImage(await readFileAs(f, 'url'), 300); Store.save(); App.brand(); App.refresh(); },
   async addTables() {
     const w = Modal.open(`<div class="grid grid-cols-2 gap-3"><div><label class="lbl">عدد الطاولات</label><input class="inp num" type="number" value="4" data-n></div>
