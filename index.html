@@ -837,7 +837,7 @@ const Shift = {
   // الخيار في الإعدادات (managerShifts): مفعّل = لكل كاشير وردية خاصة ولا يغلقها إلا المدير؛ غير مفعّل = الوضع التقليدي: وردية واحدة يغلقها صاحب الحساب
   // أربعة أوضاع (الإعدادات ← وضع إغلاق الوردية): classic = الكاشير يغلق ورديته والترقيم متتابع حتى الإغلاق؛
   // manager = المدير فقط يغلق وكل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب؛ manager_reset = كالسابق وكذلك يرجع الترقيم إلى 1 عند تبديل الحساب
-  mode() { const m = S().shiftMode; return ['classic', 'manager', 'manager_reset', 'daily'].includes(m) ? m : (S().managerShifts ? 'manager_reset' : 'classic'); },
+  mode() { const m = S().shiftMode; return ['classic', 'manager', 'manager_reset', 'daily'].includes(m) ? m : (S().managerShifts === undefined ? 'manager' : S().managerShifts ? 'manager_reset' : 'classic'); },
   // الوضع ٤ (daily): ترقيم يومي متتابع لكل الحسابات؛ من يغلق الوردية يحدده الخيار الفرعي dailyClose (manager | cashier)
   mgr() { const m = this.mode(); return m === 'daily' ? S().dailyClose !== 'cashier' : m !== 'classic'; },
   resetOnSwitch() { return this.mode() === 'manager_reset'; },
