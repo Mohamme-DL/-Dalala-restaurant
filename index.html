@@ -766,6 +766,7 @@ const App = {
     if (n && n.full && isQuick()) id = 'pos';
     if (n && n.mat && !useMat()) id = 'pos';
     if (n && ((n.admin && !this.isAdmin()) || (n.perm && !Perm.can(n.perm)))) return toast('لا تملك صلاحية الوصول', 'error');
+    if (id === 'settings' && this.view !== 'settings') Cfg._tab = '';
     this.view = id;
     document.body.classList.toggle('pos-fs', id === 'pos'); document.body.classList.remove('nav-open'); this.hdrH(); Theme.fit();
     $$('.view').forEach(v => v.classList.toggle('hidden', v.dataset.view !== id));
@@ -2778,35 +2779,44 @@ VIEWS.settings = (el) => {
   const inp = (k, label, type = 'text', extra = '') => `<div><label class="lbl">${label}</label><input class="inp ${type === 'number' ? 'num' : ''}" type="${type}" ${type === 'number' ? 'step="any"' : ''} value="${esc(s[k])}" onchange="Cfg.v('${k}',${type === 'number' ? '+this.value' : 'this.value'})" ${extra}></div>`;
   const zones = [...new Set(DB.tables.map(t => t.zone || 'الصالة'))];
   el.innerHTML = pageHead('الإعدادات', 'fa-gear') + `
+    <div id="setGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3 mb-4 ${Cfg._tab ? 'hidden' : ''}">
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('store')"><div class="text-3xl mb-2 text-sky-400"><i class="fa-solid fa-store"></i></div><div class="font-bold text-sm">بيانات المطعم</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('tax')"><div class="text-3xl mb-2 text-emerald-400"><i class="fa-solid fa-coins"></i></div><div class="font-bold text-sm">العملة والضرائب والتوصيل</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('print')"><div class="text-3xl mb-2 text-indigo-400"><i class="fa-solid fa-print"></i></div><div class="font-bold text-sm">الطباعة</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('look')"><div class="text-3xl mb-2 text-amber-400"><i class="fa-solid fa-sliders"></i></div><div class="font-bold text-sm">المظهر</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('sale')"><div class="text-3xl mb-2 text-orange-400"><i class="fa-solid fa-comment-dots"></i></div><div class="font-bold text-sm">شاشة البيع</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('shifts')"><div class="text-3xl mb-2 text-amber-400"><i class="fa-solid fa-clock"></i></div><div class="font-bold text-sm">الورديات والأرقام</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('tables')"><div class="text-3xl mb-2 text-rose-400"><i class="fa-solid fa-chair"></i></div><div class="font-bold text-sm">الطاولات والمخزون</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('data')"><div class="text-3xl mb-2 text-teal-400"><i class="fa-solid fa-database"></i></div><div class="font-bold text-sm">البيانات والنسخ الاحتياطي</div></button>
+    </div>
+    <div id="setTop" class="${Cfg._tab ? 'hidden' : ''}">
     <div class="card p-5 mb-4 flex flex-wrap items-center justify-between gap-3 border-sky-500/30">
       <div class="flex items-center gap-3"><span class="w-12 h-12 rounded-xl bg-sky-500/15 text-sky-300 flex items-center justify-center"><i class="fa-solid ${isQuick() ? 'fa-bolt' : 'fa-utensils'} text-xl"></i></span>
         <div><div class="text-xs text-slate-400">نوع النشاط الحالي</div><div class="font-extrabold text-lg">${isQuick() ? 'بيع فوري (كافيه / تيك أواي)' : 'مطعم كامل (طاولات ومطبخ)'}</div></div></div>
       <div class="flex items-center gap-3">${isQuick() ? `<label class="flex items-center gap-2 text-sm text-slate-300">نافذة تأكيد بعد كل دفع <label class="switch"><input type="checkbox" ${s.quickPopup ? 'checked' : ''} onchange="Cfg.v('quickPopup',this.checked)"><span></span></label></label>` : ''}
         <button class="btn-primary" onclick="App.chooseMode()"><i class="fa-solid fa-arrows-rotate"></i> تغيير نوع النشاط</button></div>
     </div>
-    <div class="grid xl:grid-cols-2 gap-4">
+    </div>
+    <div id="setBack" class="mb-3 ${Cfg._tab ? '' : 'hidden'}"><button class="btn-ghost" onclick="Cfg.tab('')"><i class="fa-solid fa-arrow-right"></i> رجوع لأقسام الإعدادات</button> <b class="mr-3 align-middle" id="setBackT">${({store:'بيانات المطعم',tax:'العملة والضرائب والتوصيل',print:'الطباعة',look:'المظهر',sale:'شاشة البيع',shifts:'الورديات والأرقام',tables:'الطاولات والمخزون',data:'البيانات والنسخ الاحتياطي'})[Cfg._tab] || ''}</b></div>
+    <div class="max-w-3xl">
+    <div data-setpane="store" class="setpane ${Cfg._tab === 'store' ? '' : 'hidden'}">
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-store text-sky-400"></i> بيانات المطعم</h3>
       <div class="flex items-center gap-4 mb-4"><div class="w-20 h-20 rounded-2xl bg-slate-800 border border-slate-700 overflow-hidden flex items-center justify-center text-slate-600">${s.logo ? `<img src="${s.logo}" class="w-full h-full object-cover">` : '<i class="fa-solid fa-image text-2xl"></i>'}</div>
         <div class="flex gap-2"><label class="btn-ghost text-xs cursor-pointer"><i class="fa-solid fa-upload"></i> شعار المطعم<input type="file" accept="image/*" class="hidden" onchange="Cfg.logo(this)"></label>${s.logo ? `<button class="btn-ghost text-xs text-rose-300" onclick="Cfg.v('logo','');App.brand();App.refresh()">إزالة</button>` : ''}</div></div>
       <div class="grid sm:grid-cols-2 gap-3">${inp('name', 'اسم المطعم / الكافيه')}${inp('phone', 'الهاتف')}<div class="sm:col-span-2">${inp('address', 'العنوان')}</div><div class="sm:col-span-2">${inp('footer', 'رسالة أسفل الفاتورة')}</div></div>
     </div>
-    <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-coins text-emerald-400"></i> العملة والضرائب</h3>
+    </div>
+    <div data-setpane="tax" class="setpane ${Cfg._tab === 'tax' ? '' : 'hidden'}">
+    <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-coins text-emerald-400"></i> العملة والضرائب والتوصيل</h3>
       <div class="grid sm:grid-cols-3 gap-3">${inp('currency', 'رمز العملة')}
         <div><label class="lbl">الخانات العشرية</label><select class="inp" onchange="Cfg.v('decimals',+this.value)">${[0, 1, 2, 3].map(d => `<option ${s.decimals === d ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
-        ${inp('nextInvoice', 'رقم الفاتورة التالي', 'number')}
+        
         ${inp('serviceRate', 'نسبة الخدمة %', 'number')}${inp('taxRate', 'نسبة الضريبة %', 'number')}${inp('deliveryFee', 'رسوم التوصيل الافتراضية', 'number')}</div>
       <div class="mt-3"><label class="lbl">رسوم التوصيل لمن؟</label><select class="inp" onchange="Cfg.v('deliveryFeeTo',this.value)"><option value="driver" ${(s.deliveryFeeTo || 'driver') === 'driver' ? 'selected' : ''}>لعامل التوصيل — لا تُضاف للفاتورة (يتفق عليها العامل مع الزبون مباشرة)</option><option value="restaurant" ${s.deliveryFeeTo === 'restaurant' ? 'selected' : ''}>للمطعم (عامل توصيل تابع للمطعم) — تُضاف للفاتورة وتُحسب دخلاً ضمن الربح</option></select><span class="block text-[11px] text-slate-500 mt-1">عند اختيار «لعامل التوصيل» لا تظهر رسوم التوصيل في الكاشير ولا في الفاتورة، ولا علاقة للمنظومة بها. «رسوم التوصيل الافتراضية» تُستخدم فقط عند اختيار «للمطعم». الفواتير السابقة تبقى كما سُجلت.</span></div>
       ${sw('serviceDineOnly', 'الخدمة على طلبات الصالة فقط')}
-      ${sw('requireShift', 'إلزام فتح وردية قبل البيع', 'لتتبع النقد في الدرج ومطابقته عند الإغلاق')}
-      <div class="py-2.5 border-b border-slate-800"><label class="lbl">وضع إغلاق الوردية وترقيم الطلبات</label><select class="inp" onchange="Cfg.shiftMode(this.value)">
-        <option value="classic" ${Shift.mode() === 'classic' ? 'selected' : ''}>١) تقليدي — الكاشير يغلق ورديته، والترقيم متتابع ولا يرجع إلى 1 إلا عند إغلاق الوردية</option>
-        <option value="manager" ${Shift.mode() === 'manager' ? 'selected' : ''}>٢) المدير فقط يغلق الوردية — كل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب فيرجع إلى 1</option>
-        <option value="manager_reset" ${Shift.mode() === 'manager_reset' ? 'selected' : ''}>٣) المدير فقط يغلق الوردية — ويرجع الترقيم إلى 1 أيضاً عند تبديل الحساب</option>
-              <option value="daily" ${Shift.mode() === 'daily' ? 'selected' : ''}>٤) ترقيم يومي متتابع لكل الحسابات — من أول طلب في الصباح إلى آخر طلب في المساء، ويرجع إلى 1 في اليوم التالي فقط</option>
-      </select>${Shift.mode() === 'daily' ? `<div class="grid grid-cols-2 gap-3 mt-3"><div><label class="lbl">من يغلق الوردية؟</label><select class="inp" onchange="Cfg.v('dailyClose',this.value);App.renderNav();App.updateShiftBadge();App.refresh()"><option value="manager" ${s.dailyClose !== 'cashier' ? 'selected' : ''}>المدير فقط (لكل كاشير وردية خاصة)</option><option value="cashier" ${s.dailyClose === 'cashier' ? 'selected' : ''}>الكاشير بنفسه</option></select></div><div><label class="lbl">ساعة بداية اليوم (يرجع الترقيم إلى 1)</label><select class="inp" onchange="Cfg.v('dayCutoff',+this.value)">${Array.from({ length: 12 }, (_, h) => `<option value="${h}" ${(+s.dayCutoff || 0) === h ? 'selected' : ''}>${h === 0 ? 'منتصف الليل (12:00 ص)' : h + ':00 صباحاً'}</option>`).join('')}</select></div></div>` : ''}<span class="block text-[11px] text-slate-500 mt-1">الفواتير المعلّقة تبقى خاصة بكل حساب وتحتفظ برقمها في كل الأوضاع. في الوضعين ٢ و٣ تبقى وردية الكاشير مفتوحة بحركاتها المالية حتى يغلقها المدير من «إغلاق وردية».</span></div>
-      ${sw('useMaterials', 'متابعة المواد الخام والمشتريات', 'مفعّلة افتراضياً. عند الإيقاف: تختفي صفحة «المخزون والمشتريات» ووصفات الأصناف، ويُسجَّل كل شراء في المصروفات، ويُحسب الربح = المبيعات − المصروفات')}
-      ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
     </div>
+    </div>
+    <div data-setpane="print" class="setpane ${Cfg._tab === 'print' ? '' : 'hidden'}">
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-print text-indigo-400"></i> الطباعة</h3>
       <div class="grid sm:grid-cols-3 gap-3 mb-2"><div><label class="lbl">عرض ورق الفاتورة</label><select class="inp" onchange="Cfg.v('paper',+this.value)">${[[80, '80 مم (حراري)'], [58, '58 مم (حراري صغير)']].map(([v, t]) => `<option value="${v}" ${s.paper === v ? 'selected' : ''}>${t}</option>`).join('')}</select></div></div>
       ${sw('autoPrint', 'طباعة الفاتورة تلقائياً بعد الدفع')}
@@ -2826,15 +2836,40 @@ VIEWS.settings = (el) => {
       `<p class="text-[11px] text-slate-500 mt-2">للطباعة المباشرة بدون نافذة وتحديد طابعة للمطبخ استخدم نسخة البرنامج (Dalala.exe).</p>`}
       <div class="flex gap-2 mt-4"><button class="btn-ghost text-xs" onclick="Printer.test()"><i class="fa-solid fa-print"></i> طباعة تجريبية</button></div>
     </div>
+    </div>
+    <div data-setpane="look" class="setpane ${Cfg._tab === 'look' ? '' : 'hidden'}">
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-sliders text-amber-400"></i> الواجهة</h3>
       ${Theme.panel()}
+      <div class="py-2.5 border-b border-slate-800 flex items-center justify-between gap-3"><span class="text-sm">حجم أزرار الشريط السفلي في شاشة البيع</span><select class="inp w-auto py-1.5 text-sm" onchange="Cfg.v('barSize',this.value);POS.renderBar()">${[['s', 'صغير'], ['m', 'متوسط'], ['l', 'كبير (للمس)']].map(([v, l]) => `<option value="${v}" ${(s.barSize || 'm') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${sw('showImages', 'عرض صور الأصناف في شاشة البيع')}${sw('sound', 'أصوات التنبيه عند الإضافة والدفع')}
     </div>
+    </div>
+    <div data-setpane="sale" class="setpane ${Cfg._tab === 'sale' ? '' : 'hidden'}">
+    ${NotePre.panel()}
+    </div>
+    <div data-setpane="shifts" class="setpane ${Cfg._tab === 'shifts' ? '' : 'hidden'}">
+    <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-clock text-amber-400"></i> الورديات والأرقام</h3>
+      <div class="grid sm:grid-cols-3 gap-3 mb-2">${inp('nextInvoice', 'رقم الفاتورة التالي', 'number')}</div>
+      ${sw('requireShift', 'إلزام فتح وردية قبل البيع', 'لتتبع النقد في الدرج ومطابقته عند الإغلاق')}
+      <div class="py-2.5 border-b border-slate-800"><label class="lbl">وضع إغلاق الوردية وترقيم الطلبات</label><select class="inp" onchange="Cfg.shiftMode(this.value)">
+        <option value="classic" ${Shift.mode() === 'classic' ? 'selected' : ''}>١) تقليدي — الكاشير يغلق ورديته، والترقيم متتابع ولا يرجع إلى 1 إلا عند إغلاق الوردية</option>
+        <option value="manager" ${Shift.mode() === 'manager' ? 'selected' : ''}>٢) المدير فقط يغلق الوردية — كل حساب يكمل ترقيمه حتى يغلق المدير وردية ذلك الحساب فيرجع إلى 1</option>
+        <option value="manager_reset" ${Shift.mode() === 'manager_reset' ? 'selected' : ''}>٣) المدير فقط يغلق الوردية — ويرجع الترقيم إلى 1 أيضاً عند تبديل الحساب</option>
+              <option value="daily" ${Shift.mode() === 'daily' ? 'selected' : ''}>٤) ترقيم يومي متتابع لكل الحسابات — من أول طلب في الصباح إلى آخر طلب في المساء، ويرجع إلى 1 في اليوم التالي فقط</option>
+      </select>${Shift.mode() === 'daily' ? `<div class="grid grid-cols-2 gap-3 mt-3"><div><label class="lbl">من يغلق الوردية؟</label><select class="inp" onchange="Cfg.v('dailyClose',this.value);App.renderNav();App.updateShiftBadge();App.refresh()"><option value="manager" ${s.dailyClose !== 'cashier' ? 'selected' : ''}>المدير فقط (لكل كاشير وردية خاصة)</option><option value="cashier" ${s.dailyClose === 'cashier' ? 'selected' : ''}>الكاشير بنفسه</option></select></div><div><label class="lbl">ساعة بداية اليوم (يرجع الترقيم إلى 1)</label><select class="inp" onchange="Cfg.v('dayCutoff',+this.value)">${Array.from({ length: 12 }, (_, h) => `<option value="${h}" ${(+s.dayCutoff || 0) === h ? 'selected' : ''}>${h === 0 ? 'منتصف الليل (12:00 ص)' : h + ':00 صباحاً'}</option>`).join('')}</select></div></div>` : ''}<span class="block text-[11px] text-slate-500 mt-1">الفواتير المعلّقة تبقى خاصة بكل حساب وتحتفظ برقمها في كل الأوضاع. في الوضعين ٢ و٣ تبقى وردية الكاشير مفتوحة بحركاتها المالية حتى يغلقها المدير من «إغلاق وردية».</span></div>
+    </div>
+    </div>
+    <div data-setpane="tables" class="setpane ${Cfg._tab === 'tables' ? '' : 'hidden'}">
     <div class="card p-5 ${isQuick() ? 'hidden' : ''}" id="setTables"><h3 class="font-bold mb-4 flex justify-between items-center"><span><i class="fa-solid fa-chair text-rose-400"></i> الطاولات (${DB.tables.length})</span>
       <span class="flex gap-2"><button class="btn-ghost text-xs" onclick="Cfg.addTables()"><i class="fa-solid fa-plus"></i> إضافة طاولات</button></span></h3>
       ${zones.map(z => `<div class="mb-3"><div class="text-xs text-slate-400 mb-1.5 flex items-center gap-2"><span>${esc(z)}</span><button class="text-sky-400 hover:text-sky-300" title="تعديل / حذف المنطقة" onclick="Cfg.editZone(this.dataset.z)" data-z="${esc(z)}"><i class="fa-solid fa-pen"></i></button></div><div class="flex flex-wrap gap-1.5">${DB.tables.filter(t => (t.zone || 'الصالة') === z).map(t => `<button onclick="Cfg.editTable('${t.id}')" class="w-11 h-11 rounded-lg bg-slate-800 border border-slate-700 hover:border-sky-500 font-bold">${esc(t.name)}</button>`).join('')}</div></div>`).join('') || '<p class="text-slate-500 text-sm">لا توجد طاولات</p>'}
     </div>
-    ${NotePre.panel()}
+    <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-boxes-stacked text-lime-400"></i> المخزون</h3>
+      ${sw('useMaterials', 'متابعة المواد الخام والمشتريات', 'مفعّلة افتراضياً. عند الإيقاف: تختفي صفحة «المخزون والمشتريات» ووصفات الأصناف، ويُسجَّل كل شراء في المصروفات، ويُحسب الربح = المبيعات − المصروفات')}
+      ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
+    </div>
+    </div>
+    <div data-setpane="data" class="setpane ${Cfg._tab === 'data' ? '' : 'hidden'}">
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-database text-teal-400"></i> البيانات والنسخ الاحتياطي</h3>
       ${Backup.available() ? `${sw('autoBackup', 'نسخ احتياطي تلقائي يومي', 'نسخة كل يوم تُحدَّث كل 20 دقيقة، ويُحتفظ بآخر 30 يوماً')}
       <div class="my-3"><div class="text-xs font-bold text-slate-300 mb-1">النسخ المحفوظة على هذا الجهاز</div><div id="bkList" class="max-h-52 overflow-y-auto"></div>
@@ -2846,7 +2881,9 @@ VIEWS.settings = (el) => {
         ${Store.isDesktop ? `<button class="btn-ghost text-xs" onclick="window.dalala.openDataFolder()"><i class="fa-solid fa-folder-open"></i> فتح مجلد البيانات</button>` : ''}
         <button class="btn-ghost text-xs text-amber-300" onclick="Cfg.clearSales()"><i class="fa-solid fa-broom"></i> مسح المبيعات فقط</button>
         <button class="btn-ghost text-xs text-rose-300" onclick="Cfg.reset()"><i class="fa-solid fa-triangle-exclamation"></i> ضبط المصنع</button></div>
-    </div></div>
+    </div>
+    </div>
+    </div>
     <p class="text-center text-xs text-slate-600 mt-6">منظومة دلالة للمطاعم والكافيهات — الإصدار ${APP_VERSION}</p>`;
   Backup.renderList($('#bkList'));
   if (PRN() && PRN().printers) PRN().printers().then(list => { list = (list || []).map(x => typeof x === 'string' ? { name: x } : x);
@@ -3253,7 +3290,6 @@ const NotePre = {
   panel() {
     return `<div class="card p-5" id="notePreCard"><h3 class="font-bold mb-1"><i class="fa-solid fa-comment-dots text-amber-400"></i> ملاحظات جاهزة</h3>
       <p class="text-xs text-slate-400 mb-4">تظهر كأزرار كبيرة عند كتابة الملاحظة لتسريع البيع، والكتابة اليدوية تبقى متاحة. اضغط الملاحظة لتعديلها أو ✕ لحذفها.</p>
-      <div class="mb-5 flex items-center justify-between gap-3"><b class="text-sm">حجم أزرار الشريط السفلي في شاشة البيع</b><select class="inp w-auto py-1.5 text-sm" onchange="Cfg.v('barSize',this.value);POS.renderBar()">${[['s', 'صغير'], ['m', 'متوسط'], ['l', 'كبير (للمس)']].map(([v, l]) => `<option value="${v}" ${(S().barSize || 'm') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       ${this.box('inv', 'ملاحظات الفاتورة (زر «ملاحظة على الطلب»)')}${this.box('item', 'ملاحظات الأصناف (الضغط مرتين على الصنف في الفاتورة)')}</div>`;
   },
   paint() { const el = $('#notePreCard'); if (el) el.outerHTML = this.panel(); },
@@ -3283,6 +3319,8 @@ const NotePre = {
 };
 
 const Cfg = {
+  _tab: '',
+  tab(k) { this._tab = k; $$('.setpane').forEach(e => e.classList.toggle('hidden', e.dataset.setpane !== k)); const g = $('#setGrid'), b = $('#setBack'), tp = $('#setTop'); if (tp) tp.classList.toggle('hidden', !!k); if (g) g.classList.toggle('hidden', !!k); if (b) { b.classList.toggle('hidden', !k); const t = $('#setBackT'); if (t) t.textContent = k ? ($('.setpane[data-setpane="' + k + '"] h3') || {}).textContent || '' : ''; } window.scrollTo && 0; const v = $('[data-view="settings"]'); if (v) v.scrollTop = 0; },
   shiftMode(v) { const s = S(); s.shiftMode = v; s.managerShifts = Shift.mgr(); Store.save(); App.renderNav(); App.updateShiftBadge(); App.refresh(); toast('تم الحفظ', 'success'); },
   // ملاحظة تحت «طابعة الفواتير»: توضح أي طابعة ستُستعمل وتحذّر إن بدت طابعة A4
   prnNote() {
