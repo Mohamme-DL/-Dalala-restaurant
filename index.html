@@ -101,6 +101,7 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
       <button onclick="POS.newOrder()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-emerald-500/20 text-emerald-400 border-emerald-500/30">F3</span>طلب جديد</button>
       <button id="hdrHold" onclick="POS.hold()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-amber-500/20 text-amber-400 border-amber-500/30">F4</span>حفظ/مطبخ</button>
       <button id="hdrDisc" onclick="POS.discount()" title="تخفيض على الفاتورة (F7)" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-rose-500/20 text-rose-400 border-rose-500/30">F7</span><span id="hdrDiscTxt">تخفيض</span></button>
+      <button id="hdrEdit" onclick="POS.pickInvoice()" title="تعديل فاتورة سابقة من ورديتك الحالية" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><i class="fa-solid fa-pen-to-square text-amber-400"></i>تعديل فاتورة</button>
       <button id="hdrTables" onclick="App.go('tables')" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-indigo-500/20 text-indigo-400 border-indigo-500/30">F5</span>الطاولات <span id="openBadge" class="chip bg-amber-500/20 text-amber-300 border-amber-500/30 hidden"></span></button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -161,9 +162,9 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
                 <span id="tendered" class="num text-emerald-400 font-bold text-base leading-tight">0</span>
               </button>
               <div id="changeDue" class="hidden"></div>
-              <button onclick="POS.pay('cash')" class="btn-active flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-sm py-2 shadow-lg shadow-emerald-900/30"><i class="fa-solid fa-money-bill-wave"></i>نقدي <span class="kbd border-white/30 bg-white/10">F8</span></button>
-              <button onclick="POS.pay('card')" class="btn-active bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold border border-sky-500/30 rounded-xl flex items-center justify-center gap-2 text-xs py-2"><i class="fa-solid fa-credit-card"></i>بطاقة <span class="kbd border-sky-500/30">F9</span></button>
-              <div class="grid grid-cols-2 gap-1"><button onclick="POS.pay('split')" class="btn-active bg-slate-800 hover:bg-slate-700 text-violet-300 font-bold border border-violet-500/30 rounded-xl flex items-center justify-center gap-1 text-[11px] py-1.5" title="دفع مختلط: نقدي + بطاقة + آجل"><i class="fa-solid fa-code-branch"></i>مختلط</button>
+              <button id="payCash" onclick="POS.pay('cash')" class="btn-active flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-sm py-2 shadow-lg shadow-emerald-900/30"><i class="fa-solid fa-money-bill-wave" id="payCashIc"></i><span id="payCashTx">نقدي</span> <span class="kbd border-white/30 bg-white/10">F8</span></button>
+              <button id="payCard" onclick="POS.pay('card')" class="btn-active bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold border border-sky-500/30 rounded-xl flex items-center justify-center gap-2 text-xs py-2"><i class="fa-solid fa-credit-card"></i>بطاقة <span class="kbd border-sky-500/30">F9</span></button>
+              <div id="payRow" class="grid grid-cols-2 gap-1"><button onclick="POS.pay('split')" class="btn-active bg-slate-800 hover:bg-slate-700 text-violet-300 font-bold border border-violet-500/30 rounded-xl flex items-center justify-center gap-1 text-[11px] py-1.5" title="دفع مختلط: نقدي + بطاقة + آجل"><i class="fa-solid fa-code-branch"></i>مختلط</button>
               <button onclick="POS.pay('credit')" class="btn-active bg-slate-800 hover:bg-slate-700 text-amber-300 font-bold border border-amber-500/30 rounded-xl flex items-center justify-center gap-1 text-[11px] py-1.5" title="بيع بالآجل: يُسجَّل المبلغ ديناً على الزبون"><i class="fa-solid fa-hand-holding-dollar"></i>آجل</button></div>
             </div>
           </div>
@@ -538,6 +539,7 @@ const PERMS = [
   { g: 'البيع', k: 'splitMove', n: 'نقل / دمج الطاولات وتقسيم الحساب', d: true },
   { g: 'المبيعات والمصروفات', k: 'refund', n: 'إلغاء أو إرجاع فاتورة', d: false },
   { g: 'المبيعات والمصروفات', k: 'editInvoice', n: 'تعديل فاتورة مدفوعة', d: false },
+  { g: 'المبيعات والمصروفات', k: 'editLastInvoice', n: 'زر «تعديل فاتورة» في شاشة البيع (فواتير ورديته فقط)', d: false },
   { g: 'المبيعات والمصروفات', k: 'allInvoices', n: 'عرض كل الفواتير (وليس الوردية فقط)', d: false },
   { g: 'المبيعات والمصروفات', k: 'allExpenses', n: 'عرض كل المصروفات', d: false },
   { g: 'المبيعات والمصروفات', k: 'delExpense', n: 'حذف مصروف', d: false }
@@ -732,6 +734,7 @@ const App = {
   },
   applyMode() {
     const q = isQuick();
+    { const he = $('#hdrEdit'); if (he) he.classList.toggle('hidden', !Perm.can('editLastInvoice')); }
     $('#hdrHold').classList.toggle('hidden', false); $('#hdrTables').classList.toggle('hidden', q);
     { const hb = $('#hdrHold'); if (hb) { const sp = hb.querySelector('span.kbd'); hb.title = q ? 'تعليق الفاتورة الحالية لخدمة زبون آخر ثم استدعائها' : ''; hb.lastChild.textContent = q ? 'تعليق' : 'حفظ/مطبخ'; if (sp) sp.textContent = 'F4'; } }
     $('#orderTypeTabs').classList.toggle('hidden', q);
@@ -1127,6 +1130,7 @@ const POS = {
       meta = `<div class="flex-1 min-w-0 px-3 py-2 rounded-xl border bg-amber-500/15 border-amber-500/40 text-amber-200 text-sm font-bold truncate"><i class="fa-solid fa-pen-to-square"></i> تعديل فاتورة #${inv.no} — ${esc(orderLabel(o))}</div>
         <button onclick="Inv.nav(-1)" title="الفاتورة الأحدث" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-right"></i></button>
         <button onclick="Inv.nav(1)" title="الفاتورة الأقدم" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-left"></i></button>
+        <button onclick="POS.printPreBill()" title="إعادة طباعة الفاتورة بنفس رقمها ورقم الطلب" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border bg-slate-800 border-slate-700 text-sky-300 flex items-center"><i class="fa-solid fa-print"></i> طباعة</button>
         <button onclick="Inv.cancelEdit()" title="إلغاء التعديل" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300"><i class="fa-solid fa-xmark"></i></button>`;
       $('#orderTypeTabs').innerHTML = '';
     }
@@ -1181,6 +1185,7 @@ const POS = {
     this.msel = new Set([...this.msel].filter(x => x < o.items.length));
     if (!o.items.length && this.barMode === 'printer') { this.barMode = 'item'; this.msel = new Set(); }
     if (this.barMode === 'printer' && !this.needPrinterPick({ items: o.items.map(i => Object.assign({}, i, { sent: 0 })) })) this.barMode = 'item';
+    { const ed = !!o.editInv; ['#payCard', '#payRow'].forEach(q => { const e = $(q); if (e) e.classList.toggle('hidden', ed); }); const t = $('#payCashTx'), ic = $('#payCashIc'); if (t) t.textContent = ed ? 'حفظ' : 'نقدي'; if (ic) ic.className = ed ? 'fa-solid fa-floppy-disk' : 'fa-solid fa-money-bill-wave'; }
     this.renderBar();
     this.updateTender();
     App.updateOpenBadge();
@@ -1351,6 +1356,21 @@ const POS = {
     const save = () => { this.cur.note = inp.value.trim(); Modal.closeAll(); this.renderOrder(); };
     $('[data-ok]', w).onclick = save; inp.onkeydown = e => { if (e.key === 'Enter') save(); };
   },
+  // قائمة فواتير حسابك في ورديتك الحالية فقط؛ بعد إغلاق الوردية تبدأ قائمة جديدة ولا يمكن الرجوع للقديمة
+  pickInvoice() {
+    if (!Perm.can('editLastInvoice')) return toast('ليس لديك صلاحية تعديل الفواتير', 'error');
+    const sh = Shift.current(), sid = sh ? sh.id : null, me = App.user && App.user.id;
+    const all = DB.orders.filter(o => o.status === 'paid' && o.userId === me && (o.shiftId || null) === sid).slice().reverse();
+    if (!all.length) return toast('لا توجد فواتير سابقة في ورديتك الحالية', 'info');
+    const row = o => `<button type="button" data-id="${o.id}" class="press w-full text-right flex items-center gap-4 px-4 py-3 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-700"><span style="min-width:90px"><span class="text-[10px] text-slate-400 block">رقم الطلب</span><b class="num text-amber-300 text-xl">${o.dailyNo || '—'}</b></span><span style="min-width:90px"><span class="text-[10px] text-slate-400 block">رقم الفاتورة</span><b class="num text-sky-300 text-lg">${o.no}</b></span><span class="text-xs text-slate-400 num">${fmtDT(o.date).split(' ').pop()}</span><span class="text-xs flex-1 truncate">${TYPES[o.type].name}${o.type === 'dine' && o.tableName ? ' ' + esc(o.tableName) : ''}${o.customer && o.customer.name ? ' — ' + esc(o.customer.name) : ''}</span><i class="fa-solid fa-chevron-left text-slate-500"></i></button>`;
+    const w = Modal.open(`<input class="inp mb-3" data-q placeholder="ابحث برقم الفاتورة أو رقم الطلب..." inputmode="numeric"><div class="space-y-1.5 overflow-y-auto" style="max-height:55vh" data-list></div>`, { title: 'تعديل فاتورة — فواتير ورديتك الحالية', icon: 'fa-pen-to-square', size: 'max-w-xl' });
+    const paint = () => {
+      const q = $('[data-q]', w).value.trim(), list = q ? all.filter(o => String(o.no).includes(q) || String(o.dailyNo || '').includes(q)) : all;
+      $('[data-list]', w).innerHTML = list.slice(0, 100).map(row).join('') || '<div class="text-center text-slate-500 py-8 text-sm">لا توجد نتائج</div>';
+      $$('[data-id]', w).forEach(b => b.onclick = () => { const id = b.dataset.id; Modal.close(w); Inv._ids = all.map(o => o.id); Inv.edit(id, true); });
+    };
+    $('[data-q]', w).oninput = paint; paint();
+  },
   /* ---------- شريط الأزرار السفلي: ملاحظات الأصناف / ملاحظة الفاتورة / الطابعات ---------- */
   barMode: 'item', armNote: null, msel: new Set(),
   NCOL: ['#f43f5e', '#f59e0b', '#10b981', '#38bdf8', '#a855f7', '#14b8a6', '#f97316', '#84cc16', '#ec4899', '#6366f1'],
@@ -1395,15 +1415,20 @@ const POS = {
   async manualNote() {
     const inv = this.barMode === 'inv', tg = (this.msel.size ? [...this.msel] : [this.sel]).map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
     if (!inv && !it) return toast('حدّد صنفاً في الفاتورة أولاً (أو فعّل ملاحظة الفاتورة من الزر الذي أعلاها)', 'warning');
+    // إن كان للصنف المحدد (أو الفاتورة) ملاحظة فتُفتح للتعديل بنفس الزر: الحفظ يستبدل النص كاملاً، والمسح يحذفها
+    const cur0 = inv ? String(this.cur.note || '') : (tg.every(x => String(x.note || '') === String(it.note || '')) ? String(it.note || '') : '');
     const w = Modal.open(`<label class="lbl">${inv ? 'ملاحظة على الفاتورة كاملة' : 'ملاحظة على: ' + (tg.length > 1 ? tg.length + ' أصناف' : esc(it.name))}</label>
-      <input class="inp text-lg" data-n placeholder="اكتب أي ملاحظة...">
+      <input class="inp text-lg" data-n placeholder="اكتب أي ملاحظة..." value="${esc(cur0)}">
       <label class="flex items-center gap-2 text-sm mt-3 cursor-pointer"><input type="checkbox" data-save> إضافتها كزر جاهز في الشريط السفلي</label>
-      <div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary px-8" data-ok>إضافة</button></div>`,
-      { title: 'ملاحظة يدوية', icon: 'fa-pen', size: 'max-w-md' });
+      <div class="flex gap-2 justify-between mt-5"><span>${cur0 ? '<button class="btn-ghost text-rose-300" data-del><i class="fa-solid fa-eraser"></i> مسح الملاحظة</button>' : ''}</span><span class="flex gap-2"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary px-8" data-ok>${cur0 ? 'حفظ' : 'إضافة'}</button></span></div>`,
+      { title: cur0 ? 'تعديل الملاحظة' : 'ملاحظة يدوية', icon: 'fa-pen', size: 'max-w-md' });
     const inp = $('[data-n]', w); inp.focus();
+    const setAll = v => { if (inv) this.cur.note = v; else tg.forEach(x => { x.note = v; }); Modal.close(w); this.renderOrder(); };
+    const del = $('[data-del]', w); if (del) del.onclick = () => setAll('');
     const ok = () => {
-      const v = inp.value.trim(); if (!v) return toast('اكتب الملاحظة أولاً', 'warning');
+      const v = inp.value.trim(); if (!v) return cur0 ? setAll('') : toast('اكتب الملاحظة أولاً', 'warning');
       if ($('[data-save]', w).checked) { const l = NotePre.list(inv ? 'inv' : 'item'); if (!l.includes(v)) { l.push(v); Store.save(); } }
+      if (cur0) return setAll(v);
       Modal.close(w);
       if (inv) { const c = this.noteTags(this.cur.note); if (!c.includes(v)) c.push(v); this.cur.note = c.join('، '); }
       else tg.forEach(x => { const c = this.noteTags(x.note); if (!c.includes(v)) c.push(v); x.note = c.join('، '); });
@@ -1534,7 +1559,7 @@ const POS = {
   },
   /** Save (hold) order + send unsent items to kitchen */
   hold(silent) {
-    if (this.cur.editInv) return toast('أنت في وضع تعديل فاتورة — اختر طريقة الدفع لحفظ التعديل', 'warning');
+    if (this.cur.editInv) return toast('أنت في وضع تعديل فاتورة — اضغط «حفظ» لحفظ التعديل', 'warning');
     const o = this.cur;
     if (!o.items.length) return toast(isQuick() ? 'لا توجد أصناف لتعليقها' : 'لا توجد أصناف لحفظها', 'error');
     if (!Shift.ensure()) return;
@@ -1564,6 +1589,11 @@ const POS = {
     return pool.reduce((m, x) => (!m || (x.date || 0) >= (m.date || 0)) ? x : m, null);
   },
   printPreBill() {
+    if (this.cur.editInv) {
+      const inv = DB.orders.find(x => x.id === this.cur.editInv); if (!inv) return;
+      const cur = this.cur, c = calcOrder(cur), pay = Inv.keepPay(inv, c.total);
+      return Printer.receipt(Object.assign({}, inv, { items: cur.items.map(i => ({ pid: i.pid, name: i.name, price: i.price, cost: i.cost || 0, qty: i.qty, note: i.note })), discount: cur.discount, note: cur.note, subtotal: c.subtotal, discountAmt: c.discountAmt, service: c.service, tax: c.tax, delivery: c.delivery, total: c.total, pay: pay, tendered: c.total === inv.total ? inv.tendered : (pay.cash || 0), change: c.total === inv.total ? inv.change : 0, copy: true, edited: true }));
+    }
     // سلة فارغة = بعد البيع: يطبع آخر فاتورة مباعة. وإن كان في السلة أصناف تُطبع الفاتورة الحالية قبل البيع كما كان.
     if (!this.cur.items.length) {
       const L = this.lastSold && DB.orders.find(x => x.id === this.lastSold) || this.lastSoldInv();
@@ -1577,7 +1607,7 @@ const POS = {
   /* ---------- Payment ---------- */
   async pay(method) {
     const o = this.cur;
-    if (o.editInv) return Inv.saveEdit(method);
+    if (o.editInv) return Inv.saveEdit('keep');
     if (!o.items.length) return toast('الفاتورة فارغة! أضف أصنافاً أولاً', 'error');
     if (!Shift.ensure()) return;
     if (o.type === 'dine' && !o.tableId && DB.tables.length) return this.pickTable(() => this.pay(method));
@@ -1969,10 +1999,10 @@ const Range = {
 const Inv = { q: '', status: 'all' };
 Inv.ids = function () { return Inv._ids && Inv._ids.length ? Inv._ids : DB.orders.slice().reverse().map(o => o.id); };
 Inv.editDirty = function () { const c = POS.cur; return !!(c && c.editInv && JSON.stringify([c.items.map(i => [i.pid, i.qty, i.price, i.note]), c.discount, c.note]) !== POS._orig); };
-Inv.edit = async function (id) {
+Inv.edit = async function (id, fromPOS) {
   const inv = DB.orders.find(x => x.id === id); if (!inv || inv.status !== 'paid') return;
   const c = POS.cur;
-  if (!c.editInv && !(await Perm.ask('editInvoice', 'تعديل فاتورة مدفوعة'))) return;
+  if (!c.editInv && !fromPOS && !(await Perm.ask('editInvoice', 'تعديل فاتورة مدفوعة'))) return;
   if (c.editInv ? Inv.editDirty() : (c.items.length && !c.id)) {
     if (!(await confirmBox(c.editInv ? 'تم تعديل الفاتورة الحالية ولم تُحفظ. تجاهل التعديلات والانتقال؟' : 'يوجد طلب غير محفوظ في شاشة البيع سيتم تجاهله. متابعة؟', { ok: 'متابعة', danger: true }))) return;
   }
@@ -1981,25 +2011,37 @@ Inv.edit = async function (id) {
   POS._orig = JSON.stringify([POS.cur.items.map(i => [i.pid, i.qty, i.price, i.note]), POS.cur.discount, POS.cur.note]);
   POS.tendered = ''; POS.sel = null;
   if (App.view !== 'pos') App.go('pos'); else POS.render();
-  toast('وضع تعديل الفاتورة #' + inv.no + ' — عدّل الأصناف ثم اضغط طريقة الدفع لحفظ التعديل', 'info');
+  POS._editFromPOS = !!fromPOS;
+  toast('وضع تعديل الفاتورة #' + inv.no + ' — عدّل الأصناف ثم اضغط «حفظ»', 'info');
 };
 Inv.nav = function (d) { // d = +1 الأقدم ، -1 الأحدث
   const cur = POS.cur; if (!cur.editInv) return;
   const ids = Inv.ids().filter(id => { const o = DB.orders.find(x => x.id === id); return o && o.status === 'paid'; });
   const i = ids.indexOf(cur.editInv); const n = ids[i + d];
   if (!n) return toast(d > 0 ? 'هذه أقدم فاتورة' : 'هذه أحدث فاتورة', 'info');
-  Inv.edit(n);
+  Inv.edit(n, POS._editFromPOS);
 };
 Inv.cancelEdit = async function () {
   if (Inv.editDirty() && !(await confirmBox('تجاهل تعديلات الفاتورة؟', { ok: 'تجاهل', danger: true }))) return;
-  POS.cur = POS.blank(); POS.tendered = ''; POS.sel = null; POS.render();
+  POS._editFromPOS = false; POS.cur = POS.blank(); POS.tendered = ''; POS.sel = null; POS.render();
+};
+Inv.keepPay = function (inv, t) {
+  const op = inv.pay || {}; t = round(t);
+  if (t === round(inv.total)) return clone(op);
+  if (op.credit > 0) return null;
+  if (!(op.cash > 0)) return { cash: 0, card: t };
+  if (!(op.card > 0)) return { cash: t, card: 0 };
+  const card = Math.min(op.card, t); return { cash: round(t - card), card };
 };
 Inv.saveEdit = async function (method) {
   const cur = POS.cur, inv = DB.orders.find(x => x.id === cur.editInv);
   if (!inv || inv.status !== 'paid') { toast('الفاتورة لم تعد قابلة للتعديل', 'error'); return Inv.cancelEdit(); }
   if (!cur.items.length) return toast('الفاتورة فارغة — للإلغاء استخدم «إلغاء / إرجاع» من سجل الفواتير', 'error');
   const c = calcOrder(cur); let pay, tendered = 0, change = 0;
-  if (method === 'cash') { tendered = parseFloat(POS.tendered) || c.total; if (tendered < c.total) { const r = await POS.shortPayCredit(cur, c, tendered); if (!r) return; pay = r; change = 0; } else { pay = { cash: c.total, card: 0 }; change = round(tendered - c.total); } }
+  if (POS._editFromPOS) { const sh = Shift.current(); if ((inv.shiftId || null) !== (sh ? sh.id : null)) { toast('هذه الفاتورة من وردية مغلقة ولا يمكن تعديلها', 'error'); return Inv.cancelEdit(); } }
+  if (method === 'keep') { pay = Inv.keepPay(inv, c.total); if (pay) { const same = round(c.total) === round(inv.total); tendered = same ? (inv.tendered || 0) : (pay.cash || 0); change = same ? (inv.change || 0) : 0; } else method = 'split'; }
+  if (method === 'keep') { /* حُسب الدفع أعلاه */ }
+  else if (method === 'cash') { tendered = parseFloat(POS.tendered) || c.total; if (tendered < c.total) { const r = await POS.shortPayCredit(cur, c, tendered); if (!r) return; pay = r; change = 0; } else { pay = { cash: c.total, card: 0 }; change = round(tendered - c.total); } }
   else if (method === 'card') pay = { cash: 0, card: c.total };
   else if (method === 'credit') { if (!(await Perm.ask('credit', 'البيع بالآجل')) || !(await Debt.ensureCustomer(cur))) return; pay = { cash: 0, card: 0, credit: c.total }; }
   else { const r = await POS.splitDialog(c.total); if (!r) return; pay = r.pay; tendered = r.tendered; change = r.change; if (pay.credit && (!(await Perm.ask('credit', 'البيع بالآجل')) || !(await Debt.ensureCustomer(cur)))) return; }
@@ -2013,7 +2055,9 @@ Inv.saveEdit = async function (method) {
   inv.edits = (inv.edits || []).concat([{ at: Date.now(), by: App.user.name, from: before, to: c.total }]);
   logAct('تعديل فاتورة', '#' + inv.no + ' — ' + money(before) + ' ← ' + money(c.total));
   Store.saveNow();
+  const stay = POS._editFromPOS; POS._editFromPOS = false;
   POS.cur = POS.blank(); POS.tendered = ''; POS.sel = null;
+  if (stay) { POS.lastSold = inv.id; POS.render(); toast('تم حفظ تعديل الفاتورة #' + inv.no + ' — زر الطباعة يعيد طباعتها بنفس رقمها', 'success'); return; }
   App.go('invoices'); setTimeout(() => Inv.view(inv.id), 50); toast('تم حفظ تعديل الفاتورة #' + inv.no, 'success');
 };
 VIEWS.invoices = (el) => {
@@ -3402,7 +3446,7 @@ const Printer = {
     const typeLine = isQuick() && o.type === 'take' ? 'بيع مباشر' : o.type === 'dine' ? `صالة — طاولة ${esc(o.tableName || tableName(o.tableId))}` : TYPES[o.type].name;
     const r = (k, v, cls = '') => `<div class="row ${cls}"><span>${k}</span><span>${v}</span></div>`;
     const body = `${this.header()}<div class="hr"></div>
-      ${o.copy ? '<div class="c b" style="font-size:1.1em">— إعادة طباعة —</div>' : ''}${o.pre ? '<div class="c b" style="font-size:1.1em">— فاتورة مبدئية —</div>' : ''}
+      ${o.copy ? '<div class="c b" style="font-size:1.1em">— إعادة طباعة —</div>' : ''}${o.pre ? '<div class="c b" style="font-size:1.1em">— فاتورة مبدئية —</div>' : ''}${(o.edited || (o.edits && o.edits.length)) && !o.pre ? '<div class="c b" style="font-size:1.2em;border:1px solid #000;margin:2px 0;padding:1px">— فاتورة معدلة —</div>' : ''}
       ${o.status && o.status !== 'paid' ? '<div class="box b">ملغاة</div>' : ''}
       ${o.dailyNo ? `<div class="ono"><div class="lbl">رقم الطلب</div><div class="num">${o.dailyNo}</div><div class="sub">${typeLine}</div></div>` : ''}
       ${r('فاتورة رقم: <b>' + o.no + '</b>', fmtDT(o.date))}
