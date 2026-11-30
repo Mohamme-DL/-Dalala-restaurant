@@ -200,7 +200,7 @@ if (!(window.dalalaDesktop && window.dalalaDesktop.licensed)) { try { window.sto
 /* =====================================================================
    منظومة دلالة للمطاعم — Core: storage, utils, UI helpers
    ===================================================================== */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -877,7 +877,7 @@ const Shift = {
       DB.shifts.push(sh); logAct('فتح وردية', money(sh.openCash)); Store.save();
       Modal.close(); App.updateShiftBadge(); toast('تم فتح الوردية', 'success');
     };
-    $('[data-ok]', w).onclick = go; $('[data-cash]', w).onkeydown = e => e.key === 'Enter' && go();
+    $('[data-ok]', w).onclick = go; $('[data-cash]', w).onkeydown = e => { if (e.key === 'Enter') go(); };
   },
   // الأصناف المباعة في الوردية (بعد استبعاد الفواتير الملغاة): الاسم والكمية والمبلغ
   items(sh) {
@@ -1143,7 +1143,7 @@ const POS = {
     } else {
       box.innerHTML = (o.id ? `<div class="text-[11px] text-indigo-300 px-1 pb-1 flex justify-between"><span><i class="fa-solid fa-clock-rotate-left"></i> طلب محفوظ — ${esc(orderLabel(o))}</span><span class="text-slate-500">${since(o.createdAt)}</span></div>` : '') +
         o.items.map((it, idx) => `
-        <div data-row="${idx}" onclick="POS.itemClick(${idx})" style="${this.rowStyle(idx)}" class="bg-slate-800/50 border ${it.sent >= it.qty ? 'border-slate-700/60' : 'border-sky-700/40'} rounded-lg px-2 py-0.5 flex items-center gap-2 hover:border-slate-600 transition">
+        <div data-row="${idx}" onclick="POS.itemClick(${idx})" style="${this.rowStyle(idx)}" class="bg-slate-800/50 border ${it.sent >= it.qty ? 'border-slate-700/60' : 'border-sky-700/40'} rounded-lg px-2 py-0.5 flex items-center gap-3 hover:border-slate-600 transition">
           <div class="flex-1 min-w-0 cursor-pointer select-none" title="المس لتحديد الصنف (يمكن تحديد عدة أصناف) ثم اختر الملاحظة من الأزرار أسفل الأصناف — قلم التعديل لتغيير السعر والكمية">
             <h4 class="text-sm font-bold text-slate-100 truncate">${esc(it.name)} ${it.sent >= it.qty ? '<i class="fa-solid fa-fire-burner text-[10px] text-orange-400" title="أُرسل للمطبخ"></i>' : ''} <span class="num text-emerald-400 font-bold text-[13px] mr-1" title="${it.qty > 1 ? 'مجموع السطر (' + money(it.price, false) + ' للواحد)' : 'السعر'}">${money(it.qty > 1 ? it.price * it.qty : it.price, false)}</span></h4>
             ${it.note ? `<div class="text-[11px] text-amber-300 truncate"><i class="fa-solid fa-comment-dots"></i> ${esc(it.note)}</div>` : ''}
@@ -1153,8 +1153,8 @@ const POS = {
             <span class="num text-sm font-bold text-sky-300 w-5 text-center">${it.qty}</span>
             <button onclick="POS.qty(${idx},1)" class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">+</button>
           </div>
-          <button onclick="event.stopPropagation();POS.editItem(${idx})" title="تعديل الكمية والسعر" class="text-slate-500 hover:text-sky-300 p-0.5"><i class="fa-solid fa-pen text-xs"></i></button>
-          <button onclick="event.stopPropagation();POS.remove(${idx})" class="text-slate-500 hover:text-rose-400 p-0.5"><i class="fa-solid fa-xmark"></i></button>
+          <button onclick="event.stopPropagation();POS.editItem(${idx})" title="تعديل الكمية والسعر" class="text-slate-500 hover:text-sky-300 px-2.5 py-1"><i class="fa-solid fa-pen text-xs"></i></button>
+          <button onclick="event.stopPropagation();POS.remove(${idx})" class="text-slate-500 hover:text-rose-400 px-2.5 py-1"><i class="fa-solid fa-xmark"></i></button>
         </div>`).join('');
       // الانتقال لآخر صنف فقط عند إضافة صنف جديد؛ غير ذلك يبقى موضع التمرير كما هو (لا نقفز عند + أو لوحة الأرقام)
       box.scrollTop = grew ? box.scrollHeight : keepTop;
@@ -1335,7 +1335,7 @@ const POS = {
       if (v > 0 && !(await Perm.ask('discount', 'تطبيق خصم'))) return;
       this.cur.discount = { type, value: v }; logAct('خصم', type === 'pct' ? v + '%' : money(v)); this.renderOrder();
     };
-    $('[data-ok]', w).onclick = apply; $('[data-v]', w).onkeydown = e => e.key === 'Enter' && apply();
+    $('[data-ok]', w).onclick = apply; $('[data-v]', w).onkeydown = e => { if (e.key === 'Enter') apply(); };
   },
   async editDelivery() {
     const v = await promptBox('رسوم التوصيل', { value: this.cur.deliveryFee, type: 'number' });
@@ -1351,7 +1351,7 @@ const POS = {
     const inp = $('[data-n]', w); NotePre.tags('inv', inp, $('[data-tags]', w)); inp.focus();
     $('[data-clear]', w).onclick = () => { inp.value = ''; inp.dispatchEvent(new Event('input')); };
     const save = () => { this.cur.note = inp.value.trim(); Modal.closeAll(); this.renderOrder(); };
-    $('[data-ok]', w).onclick = save; inp.onkeydown = e => e.key === 'Enter' && save();
+    $('[data-ok]', w).onclick = save; inp.onkeydown = e => { if (e.key === 'Enter') save(); };
   },
   /* ---------- شريط الأزرار السفلي: ملاحظات الأصناف / ملاحظة الفاتورة / الطابعات ---------- */
   barMode: 'item', armNote: null, msel: new Set(),
@@ -1411,7 +1411,7 @@ const POS = {
       else tg.forEach(x => { const c = this.noteTags(x.note); if (!c.includes(v)) c.push(v); x.note = c.join('، '); });
       this.renderOrder();
     };
-    $('[data-ok]', w).onclick = ok; inp.onkeydown = e => e.key === 'Enter' && ok();
+    $('[data-ok]', w).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
   },
   prnName(k) { return k.label || ('طابعة ' + k.n); },
   assignPrinter(n) {
@@ -1440,7 +1440,7 @@ const POS = {
     const bar = $('#posBar'); if (!bar) return;
     const o = this.cur, m = this.barMode;
     const SZ = { s: [34, 12, 10], m: [44, 14, 14], l: [58, 17, 18] }[S().barSize] || [44, 14, 14];
-    const BTN = (col, on, attrs, inner) => `<button type="button" ${attrs} class="press rounded-xl font-bold text-slate-100" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid ${col};background:${on ? col + '30' : 'rgba(15,23,42,.6)'}">${inner}</button>`;
+    const BTN = (col, on, attrs, inner) => `<button type="button" ${attrs} class="press rounded-xl font-bold text-slate-100 ${on ? '' : 'bg-slate-800 hover:bg-slate-700'}" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid ${col};${on ? 'background:' + col + '33' : ''}">${inner}</button>`;
     let head = '', btns = '';
     if (m === 'printer') {
       const list = Printer.kitchenList();
@@ -1457,8 +1457,8 @@ const POS = {
       head = `<b class="text-amber-300"><i class="fa-solid fa-comment-dots"></i> ملاحظات ${m === 'inv' ? 'الفاتورة' : 'الصنف'}</b> <span class="text-slate-400">— ${tgt}${m === 'inv' ? ' <button type="button" class="underline text-slate-300" onclick="POS.noteMode()">رجوع لملاحظات الأصناف</button>' : ''}</span>`;
       const use = S().noteUse || {};
       btns = list.map((t, i) => ({ t, i })).sort((a, b) => ((use[k + ':' + b.t] || 0) - (use[k + ':' + a.t] || 0)) || a.i - b.i).map(({ t, i }) => { const col = this.NCOL[i % this.NCOL.length]; return BTN(col, cur.includes(t) || this.armNote === i && m === 'item', `onclick="POS.applyNote(${i})"`, esc(t)); }).join('')
-        + `<button type="button" onclick="POS.selAll()" class="press rounded-xl font-bold text-slate-300" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid #475569" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> الكل</button>`
-        + `<button type="button" onclick="POS.manualNote()" class="press rounded-xl font-bold text-slate-300" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px dashed #64748b"><i class="fa-solid fa-pen"></i> كتابة ملاحظة</button>`;
+        + `<button type="button" onclick="POS.selAll()" class="press rounded-xl font-bold text-slate-300 bg-slate-800 hover:bg-slate-700" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid #475569" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> الكل</button>`
+        + `<button type="button" onclick="POS.manualNote()" class="press rounded-xl font-bold text-slate-300 bg-slate-800 hover:bg-slate-700" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px dashed #64748b"><i class="fa-solid fa-pen"></i> كتابة ملاحظة</button>`;
     }
     const col = !!S().barCollapsed && m !== 'printer';
     const tog = `<button type="button" onclick="POS.toggleBar()" class="float-left text-slate-400 hover:text-white px-1" title="${col ? 'إظهار الشريط' : 'طيّ الشريط'}"><i class="fa-solid fa-chevron-${col ? 'up' : 'down'}"></i></button>`;
