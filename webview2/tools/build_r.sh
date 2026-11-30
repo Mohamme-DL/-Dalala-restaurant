@@ -1,0 +1,23 @@
+#!/bin/sh
+# Build the restaurant WebView2 installers (full + demo) WITHOUT the old build folder.
+# Usage: build_r.sh <version> <prev-full-setup.exe> <prev-demo-setup.exe> <private.key> [outdir]
+# Needs: p7zip (7z), nsis (makensis), python3 + cryptography. Run from anywhere.
+# The binaries (Dalala.exe, DalalaCore.dll, DalalaLicense.dll, webview2/*) are taken from the previous
+# installers; web/ is replaced with the repo's index.html + assets/sync.js and the manifest is re-signed.
+set -e
+VER=$1; FULL=$2; DEMO=$3; KEY=$4; OUT=${5:-./out-$VER}
+REPO=$(cd "$(dirname "$0")/../.." && pwd)
+W=$(mktemp -d); mkdir -p "$OUT"
+for k in full demo; do
+  [ $k = full ] && SRC=$FULL || SRC=$DEMO
+  7z x -y -o"$W/$k" "$SRC" >/dev/null
+  rm -rf "$W/$k/\$PLUGINSDIR" "$W/$k/uninstall.exe"
+  sed -i "s/const APP_VERSION = '[0-9.]*'/const APP_VERSION = '$VER'/" "$REPO/index.html"
+  cp "$REPO/index.html" "$W/$k/web/index.html"; cp "$REPO/assets/sync.js" "$W/$k/web/assets/sync.js"
+  python3 "$REPO/webview2/tools/make_manifest_r.py" "$W/$k" "$KEY"
+done
+cd "$REPO/webview2/nsis"
+makensis -V1 -INPUTCHARSET UTF8 "-DVER=$VER" "-DSRC=$W/full" restaurant.nsi
+makensis -V1 -INPUTCHARSET UTF8 -DDEMO=1 "-DSRC=$W/demo" restaurant.nsi
+mv Dalala-Restaurant-*Setup-*-WebView2.exe "$OUT"/
+echo "done -> $OUT (set VER in restaurant.nsi to $VER first)"

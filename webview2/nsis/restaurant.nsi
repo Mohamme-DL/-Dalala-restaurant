@@ -1,12 +1,18 @@
 Unicode true
 !define APP "منظومة دلالة للمطاعم والمقاهي"
-!define VER "1.2.5"
+!ifndef VER
+ !define VER "1.7.6"
+!endif
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DalalaRestaurant"
 !ifndef SRC
  !define SRC "stage"
 !endif
 Name "${APP} ${VER}"
-OutFile "Dalala-Restaurant-Setup-${VER}-WebView2.exe"
+!ifdef DEMO
+ OutFile "Dalala-Restaurant-Demo-Setup-${VER}-WebView2.exe"
+!else
+ OutFile "Dalala-Restaurant-Setup-${VER}-WebView2.exe"
+!endif
 InstallDir "$PROGRAMFILES64\Dalala Restaurant"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -86,6 +92,10 @@ Section "Install"
   File "${SRC}/web\assets\icon.png"
   File "${SRC}/web\assets\logo.svg"
   File "${SRC}/web\assets\sync.js"
+  SetOutPath "$INSTDIR\web\waiter"
+  File "${SRC}/web\waiter\icon.png"
+  File "${SRC}/web\waiter\index.html"
+  File "${SRC}/web\waiter\manifest.webmanifest"
   SetOutPath "$INSTDIR\webview2"
   File "${SRC}/webview2\Microsoft.Web.WebView2.Core.dll"
   File "${SRC}/webview2\Microsoft.Web.WebView2.WinForms.dll"
