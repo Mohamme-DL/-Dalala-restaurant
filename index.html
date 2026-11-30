@@ -202,7 +202,7 @@ if (!(window.dalalaDesktop && window.dalalaDesktop.licensed)) { try { window.sto
 /* =====================================================================
    منظومة دلالة للمطاعم — Core: storage, utils, UI helpers
    ===================================================================== */
-const APP_VERSION = '1.7.4';
+const APP_VERSION = '1.7.5';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1415,8 +1415,10 @@ const POS = {
     if (!tg.length) { this.armNote = this.armNote === i ? null : i; this.renderBar(); return toast(this.armNote == null ? 'أُلغي التفعيل' : 'اضغط الآن على الصنف في الفاتورة ليُضاف له: ' + t, 'info'); }
     const allHave = tg.every(x => this.noteTags(x.note).includes(t));
     tg.forEach(it => { const cur = this.noteTags(it.note), at = cur.indexOf(t); if (fromSel || !allHave) { if (at < 0) cur.push(t); } else if (at >= 0) cur.splice(at, 1); it.note = cur.join('، '); });
-    this.armNote = null; this.renderOrder();
+    this.armNote = null; this.clearSel(); this.renderOrder();
   },
+  // بعد تطبيق ملاحظة أو توزيع طابعة يُلغى تحديد الأصناف حتى لا تتأثر بالعملية التالية
+  clearSel() { this.msel = new Set(); this.sel = null; this.qtyFresh = true; },
   async manualNote() {
     const inv = this.barMode === 'inv', tg = (this.msel.size ? [...this.msel] : [this.sel]).map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
     if (!inv && !it) return toast('حدّد صنفاً في الفاتورة أولاً (أو فعّل ملاحظة الفاتورة من الزر الذي أعلاها)', 'warning');
@@ -1428,7 +1430,7 @@ const POS = {
       <div class="flex gap-2 justify-between mt-5"><span>${cur0 ? '<button class="btn-ghost text-rose-300" data-del><i class="fa-solid fa-eraser"></i> مسح الملاحظة</button>' : ''}</span><span class="flex gap-2"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary px-8" data-ok>${cur0 ? 'حفظ' : 'إضافة'}</button></span></div>`,
       { title: cur0 ? 'تعديل الملاحظة' : 'ملاحظة يدوية', icon: 'fa-pen', size: 'max-w-md' });
     const inp = $('[data-n]', w); inp.focus();
-    const setAll = v => { if (inv) this.cur.note = v; else tg.forEach(x => { x.note = v; }); Modal.close(w); this.renderOrder(); };
+    const setAll = v => { if (inv) this.cur.note = v; else { tg.forEach(x => { x.note = v; }); this.clearSel(); } Modal.close(w); this.renderOrder(); };
     const del = $('[data-del]', w); if (del) del.onclick = () => setAll('');
     const ok = () => {
       const v = inp.value.trim(); if (!v) return cur0 ? setAll('') : toast('اكتب الملاحظة أولاً', 'warning');
@@ -1436,7 +1438,7 @@ const POS = {
       if (cur0) return setAll(v);
       Modal.close(w);
       if (inv) { const c = this.noteTags(this.cur.note); if (!c.includes(v)) c.push(v); this.cur.note = c.join('، '); }
-      else tg.forEach(x => { const c = this.noteTags(x.note); if (!c.includes(v)) c.push(v); x.note = c.join('، '); });
+      else { tg.forEach(x => { const c = this.noteTags(x.note); if (!c.includes(v)) c.push(v); x.note = c.join('، '); }); this.clearSel(); }
       this.renderOrder();
     };
     $('[data-ok]', w).onclick = ok; inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
@@ -1449,7 +1451,7 @@ const POS = {
     const st = S(); st.prnMemo = st.prnMemo || {};
     all.forEach(i => { if (allOn) { delete i.prn; delete st.prnMemo[i.pid]; } else { i.prn = n; st.prnMemo[i.pid] = n; } });
     Store.save();
-    this.msel = new Set(); this.renderOrder();
+    this.clearSel(); this.renderOrder();
   },
   // عند الضغط على «بيع» مع أكثر من طابعة مطبخ (وخيار اختيار الطابعة مفعّل) تظهر أزرار الطابعات بدل الملاحظات
   needPrinterPick(o) {
