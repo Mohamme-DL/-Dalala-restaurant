@@ -202,7 +202,7 @@ if (!(window.dalalaDesktop && window.dalalaDesktop.licensed)) { try { window.sto
 /* =====================================================================
    منظومة دلالة للمطاعم — Core: storage, utils, UI helpers
    ===================================================================== */
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.7.4';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -1209,7 +1209,7 @@ const POS = {
     // اللمس يحدّد/يلغي تحديد الصنف (يمكن تحديد عدة أصناف) ثم تُوزَّع عليها الملاحظات أو الطابعات من الأزرار السفلية
     if (this.armNote != null && this.barMode === 'item') { this.msel = new Set([idx]); this.sel = idx; this.clickSel = null; return this.applyNote(this.armNote, true); }
     if (this.msel.has(idx)) this.msel.delete(idx); else this.msel.add(idx);
-    this.sel = idx; this.qtyFresh = true; this.clickSel = null;
+    this.sel = this.msel.size ? idx : null; this.qtyFresh = true; this.clickSel = null;
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); });
     this.renderBar();
   },
@@ -1225,22 +1225,25 @@ const POS = {
     if (v < it.sent && this.cur.id) { if (!(await Perm.ask('voidSent', 'تقليل صنف أُرسل للمطبخ'))) return false; it.sent = Math.min(it.sent, v); logAct('تقليل صنف مرسل', it.name); }
     it.qty = v; this.renderOrder(); this.renderGrid(); return true;
   },
+  // لوحة الأرقام تُطبَّق على كل الأصناف المحددة معاً (إن لم يُحدَّد شيء فعلى آخر صنف أُضيف كما كان)
   async numKey(k) {
     const items = this.cur.items;
     if (!items.length) return;
     if (this.sel == null || this.sel >= items.length) { this.sel = items.length - 1; this.qtyFresh = true; }
-    const idx = this.sel, it = items[idx];
-    if (k === 'DEL') { this.sel = null; return this.remove(idx); }
-    if (k === 'C') { this.qtyFresh = true; return this.setQty(idx, 1); }
-    if (k === '+') { this.qtyFresh = true; return this.setQty(idx, it.qty + 1); }
-    if (k === '−') { this.qtyFresh = true; return this.setQty(idx, it.qty - 1); }
-    if (k === '⌫') { const v = Math.floor(it.qty / 10) || 1; this.qtyFresh = v === 1; return this.setQty(idx, v); }
+    const idxs = this.msel.size ? [...this.msel].filter(i => i < items.length).sort((a, b) => a - b) : [this.sel];
+    if (!idxs.length) return;
+    const first = items[idxs[0]];
+    if (k === 'DEL') { this.sel = null; for (const i of idxs.slice().reverse()) await this.remove(i); return; }
+    if (k === 'C') { this.qtyFresh = true; for (const i of idxs) await this.setQty(i, 1); return; }
+    if (k === '+') { this.qtyFresh = true; for (const i of idxs) await this.setQty(i, items[i].qty + 1); return; }
+    if (k === '−') { this.qtyFresh = true; for (const i of idxs) await this.setQty(i, items[i].qty - 1); return; }
+    if (k === '⌫') { const v = Math.floor(first.qty / 10) || 1; this.qtyFresh = v === 1; for (const i of idxs) await this.setQty(i, v); return; }
     if (!/^[0-9]$/.test(k)) return;
     const d = parseInt(k, 10);
-    const v = this.qtyFresh ? d : it.qty * 10 + d;
+    const v = this.qtyFresh ? d : first.qty * 10 + d;
     if (v < 1) return;            // الصفر في البداية لا يغيّر شيئاً
     this.qtyFresh = false;
-    return this.setQty(idx, v);
+    for (const i of idxs) await this.setQty(i, v);
   },
   // إدخال المبلغ المدفوع (لحساب الباقي) — بعيداً عن لوحة الكميات
   tenderDialog() {
@@ -1270,8 +1273,8 @@ const POS = {
     if (p.trackStock && p.stock - this.qtyInCart(pid) <= 0) toast(`تنبيه: مخزون "${p.name}" نفد`, 'warning');
     Inventory.warn(p, this.qtyInCart(pid) + 1);
     const ex = this.cur.items.find(i => i.pid === pid && !i.note && i.price === p.price);
-    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); }
-    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set(); }
+    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); this.msel = new Set([this.sel]); }
+    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set([this.sel]); }
     this.qtyFresh = true;
     beep(); this.renderOrder(); this.renderGrid();
   },
@@ -1383,7 +1386,7 @@ const POS = {
   },
   rowStyle(idx) {
     const it = this.cur.items[idx]; if (!it) return '';
-    const col = this.rowColor(it), on = this.msel.has(idx) || (idx === this.sel && !this.msel.size);
+    const col = this.rowColor(it), on = this.msel.has(idx);
     const multi = this.msel.has(idx);
     if (!col && !on) return '';
     const c = col || 'rgb(var(--ac-500))';
@@ -1392,7 +1395,9 @@ const POS = {
   toggleBar() { S().barCollapsed = !S().barCollapsed; Store.save(); this.renderBar(); },
   selAll() {
     const n = this.cur.items.length; if (!n) return;
-    this.msel = this.msel.size === n ? new Set() : new Set(this.cur.items.map((_, i) => i));
+    const all = this.msel.size === n;
+    this.msel = all ? new Set() : new Set(this.cur.items.map((_, i) => i));
+    this.sel = all ? null : n - 1; this.qtyFresh = true;
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); }); this.renderBar();
   },
   noteMode() {
@@ -1469,7 +1474,7 @@ const POS = {
       const list = Printer.kitchenList();
       head = `<b class="text-sky-300"><i class="fa-solid fa-print"></i> وزّع الأصناف على الطابعات</b> <span class="text-slate-400">— حدّد صنفاً أو أكثر من الفاتورة ثم اضغط الطابعة، وغير الموزّع يُطبع على «${esc(this.prnName(list[0]))}»</span>`;
       btns = list.map((k, i) => { const n = o.items.filter(x => x.prn === k.n).length; return BTN(this.PCOL[i % 4], n > 0, `onclick="POS.assignPrinter(${k.n})"`, `<i class="fa-solid fa-print"></i> ${esc(this.prnName(k))}${n ? ` <span class="chip" style="background:${this.PCOL[i % 4]}40">${n}</span>` : ''}`); }).join('')
-        + `<button type="button" onclick="POS.selAll()" class="btn-ghost" style="min-height:${SZ[0]}px" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> الكل</button>`
+        + `<button type="button" onclick="POS.selAll()" class="btn-ghost" style="min-height:${SZ[0]}px" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> ${o.items.length && this.msel.size === o.items.length ? 'إلغاء تحديد الكل' : 'تحديد الكل'}</button>`
         + `<button type="button" onclick="POS.pay(POS.pendingPay||'cash')" class="btn-success press" style="min-height:${SZ[0]}px;padding:6px 18px"><i class="fa-solid fa-check"></i> إتمام البيع</button>`
         + `<button type="button" onclick="POS.exitPrinter(false)" class="btn-ghost" style="min-height:${SZ[0]}px" title="رجوع بدون توزيع (تُطبع التذكرة بالطريقة المعتادة)">بدون توزيع</button>`;
     } else {
@@ -1480,7 +1485,7 @@ const POS = {
       head = `<b class="text-amber-300"><i class="fa-solid fa-comment-dots"></i> ملاحظات ${m === 'inv' ? 'الفاتورة' : 'الصنف'}</b> <span class="text-slate-400">— ${tgt}${m === 'inv' ? ' <button type="button" class="underline text-slate-300" onclick="POS.noteMode()">رجوع لملاحظات الأصناف</button>' : ''}</span>`;
       const use = S().noteUse || {};
       btns = list.map((t, i) => ({ t, i })).sort((a, b) => ((use[k + ':' + b.t] || 0) - (use[k + ':' + a.t] || 0)) || a.i - b.i).map(({ t, i }) => { const col = this.NCOL[i % this.NCOL.length]; return BTN(col, cur.includes(t) || this.armNote === i && m === 'item', `onclick="POS.applyNote(${i})"`, esc(t)); }).join('')
-        + `<button type="button" onclick="POS.selAll()" class="press rounded-xl font-bold text-slate-300 bg-slate-800 hover:bg-slate-700" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid #475569" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> الكل</button>`
+        + `<button type="button" onclick="POS.selAll()" class="press rounded-xl font-bold text-slate-300 bg-slate-800 hover:bg-slate-700" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px solid #475569" title="تحديد كل الأصناف / إلغاء التحديد"><i class="fa-solid fa-check-double"></i> ${o.items.length && this.msel.size === o.items.length ? 'إلغاء تحديد الكل' : 'تحديد الكل'}</button>`
         + `<button type="button" onclick="POS.manualNote()" class="press rounded-xl font-bold text-slate-300 bg-slate-800 hover:bg-slate-700" style="min-height:${SZ[0]}px;padding:6px ${SZ[2]}px;font-size:${SZ[1]}px;border:2px dashed #64748b"><i class="fa-solid fa-pen"></i> كتابة ملاحظة</button>`;
     }
     const col = !!S().barCollapsed && m !== 'printer';
