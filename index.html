@@ -100,6 +100,7 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
       <button onclick="POS.openSearch()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-sky-500/20 text-sky-400 border-sky-500/30">F1</span>بحث</button>
       <button onclick="POS.newOrder()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-emerald-500/20 text-emerald-400 border-emerald-500/30">F3</span>طلب جديد</button>
       <button id="hdrHold" onclick="POS.hold()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-amber-500/20 text-amber-400 border-amber-500/30">F4</span>حفظ/مطبخ</button>
+      <button id="hdrDisc" onclick="POS.discount()" title="تخفيض على الفاتورة (F7)" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-rose-500/20 text-rose-400 border-rose-500/30">F7</span><span id="hdrDiscTxt">تخفيض</span></button>
       <button id="hdrTables" onclick="App.go('tables')" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-indigo-500/20 text-indigo-400 border-indigo-500/30">F5</span>الطاولات <span id="openBadge" class="chip bg-amber-500/20 text-amber-300 border-amber-500/30 hidden"></span></button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -155,11 +156,11 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
           <div class="p-2.5 bg-slate-900 border-t border-slate-800 flex gap-2">
             <div class="grid grid-cols-4 gap-1 flex-1" id="numpad"></div>
             <div class="flex flex-col gap-1.5 w-36">
-              <div class="bg-slate-950 p-2 rounded-xl border border-slate-800 cursor-pointer" onclick="POS.tenderDialog()" title="اضغط لإدخال المبلغ المدفوع">
-                <span class="text-[10px] text-slate-400 block">المدفوع (اضغط للتعديل):</span>
-                <div id="tendered" class="num text-emerald-400 font-bold text-left text-lg leading-tight">0</div>
-                <div id="changeDue" class="text-[10px] text-slate-400 num"></div>
-              </div>
+              <button type="button" class="press bg-slate-950 px-2 py-1.5 rounded-xl border border-slate-800 flex items-center justify-between gap-2" onclick="POS.tenderDialog()" title="اضغط لإدخال المبلغ المدفوع">
+                <span class="text-[11px] text-slate-400">المدفوع</span>
+                <span id="tendered" class="num text-emerald-400 font-bold text-base leading-tight">0</span>
+              </button>
+              <div id="changeDue" class="hidden"></div>
               <button onclick="POS.pay('cash')" class="btn-active flex-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 text-sm py-2 shadow-lg shadow-emerald-900/30"><i class="fa-solid fa-money-bill-wave"></i>نقدي <span class="kbd border-white/30 bg-white/10">F8</span></button>
               <button onclick="POS.pay('card')" class="btn-active bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold border border-sky-500/30 rounded-xl flex items-center justify-center gap-2 text-xs py-2"><i class="fa-solid fa-credit-card"></i>بطاقة <span class="kbd border-sky-500/30">F9</span></button>
               <div class="grid grid-cols-2 gap-1"><button onclick="POS.pay('split')" class="btn-active bg-slate-800 hover:bg-slate-700 text-violet-300 font-bold border border-violet-500/30 rounded-xl flex items-center justify-center gap-1 text-[11px] py-1.5" title="دفع مختلط: نقدي + بطاقة + آجل"><i class="fa-solid fa-code-branch"></i>مختلط</button>
@@ -200,7 +201,7 @@ if (!(window.dalalaDesktop && window.dalalaDesktop.licensed)) { try { window.sto
 /* =====================================================================
    منظومة دلالة للمطاعم — Core: storage, utils, UI helpers
    ===================================================================== */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -815,7 +816,7 @@ const App = {
         return;
       }
       if (e.key === 'Escape' && Modal.isOpen) { e.preventDefault(); return Modal.close(); }
-      const map = { F1: () => POS.openSearch(), F2: () => POS.clear(), F3: () => POS.newOrder(), F4: () => POS.hold(), F5: () => this.go('tables'), F6: () => POS.printPreBill(), F8: () => POS.pay('cash'), F9: () => POS.pay('card'), F11: () => this.toggleFullscreen() };
+      const map = { F1: () => POS.openSearch(), F2: () => POS.clear(), F3: () => POS.newOrder(), F4: () => POS.hold(), F5: () => this.go('tables'), F6: () => POS.printPreBill(), F7: () => POS.discount(), F8: () => POS.pay('cash'), F9: () => POS.pay('card'), F11: () => this.toggleFullscreen() };
       if (isQuick() && e.key === 'F5') { e.preventDefault(); return; }
       if (map[e.key]) { e.preventDefault(); if (Modal.isOpen && e.key !== 'F11') return; if (this.view !== 'pos' && !['F5', 'F11'].includes(e.key)) this.go('pos'); map[e.key](); return; }
       // numpad typing on POS when not focused in an input
@@ -1160,10 +1161,10 @@ const POS = {
       box.scrollTop = grew ? box.scrollHeight : keepTop;
     }
 
+    { const hd = $('#hdrDisc'), ht = $('#hdrDiscTxt'); if (hd && ht) { const has = !!(c.discountAmt); ht.textContent = has ? 'تخفيض ' + (o.discount.type === 'pct' ? o.discount.value + '%' : money(c.discountAmt, false)) : 'تخفيض'; hd.classList.toggle('border-rose-500', has); hd.classList.toggle('text-rose-300', has); } }
     const line = (k, v, cls = 'text-slate-200') => `<div class="flex justify-between text-slate-400"><span>${k}</span><span class="num font-semibold ${cls}">${v}</span></div>`;
     $('#orderTotals').innerHTML =
-      line(`المجموع (${c.qty} صنف):`, money(c.subtotal)) +
-      `<div class="flex justify-between items-center text-slate-400"><button onclick="POS.discount()" class="text-sky-400 hover:text-sky-300 font-bold"><i class="fa-solid fa-tag"></i> الخصم${o.discount.value ? (o.discount.type === 'pct' ? ` (${o.discount.value}%)` : '') : ' — إضافة'}</button><span class="num font-semibold text-emerald-400">${c.discountAmt ? money(c.discountAmt) : money(0)}</span></div>` +
+      (c.discountAmt ? line(`تخفيض${o.discount.type === 'pct' && o.discount.value ? ' (' + o.discount.value + '%)' : ''}:`, '− ' + money(c.discountAmt), 'text-rose-300') : '') +
       (c.service ? line(`الخدمة (${S().serviceRate}%):`, money(c.service)) : '') +
       (c.tax ? line(`الضريبة (${S().taxRate}%):`, money(c.tax)) : '') +
       (o.type === 'delivery' && !deliveryToDriver(o) ? `<div class="flex justify-between text-slate-400"><button onclick="POS.editDelivery()" class="text-violet-300 font-bold"><i class="fa-solid fa-motorcycle"></i> رسوم التوصيل</button><span class="num font-semibold text-slate-200">${money(c.delivery)}</span></div>` : '') +
@@ -1190,12 +1191,9 @@ const POS = {
   updateTender() {
     $('#tendered').textContent = this.tendered || '0';
     const t = parseFloat(this.tendered), c = calcOrder(this.cur);
-    if (this.lastChange && !this.cur.items.length && !t) {
-      const L = this.lastChange;
-      $('#changeDue').innerHTML = `<span class="text-slate-400">آخر ${L.dailyNo ? 'طلب ' + L.dailyNo : 'فاتورة ' + L.no}:</span> <b class="text-amber-300 text-sm">الباقي ${money(L.change)}</b> <button onclick="Printer.receipt(DB.orders.find(x=>x.id==='${L.id}'))" class="text-sky-300 underline mr-1">طباعة</button>`;
-      return;
-    }
-    $('#changeDue').innerHTML = t && c.total ? (t >= c.total ? `الباقي: <b class="text-amber-300">${money(t - c.total)}</b>` : `<span class="text-rose-400">ناقص ${money(c.total - t)}</span>`) : '';
+    // الباقي/الناقص يظهر في تلميح الزر فقط (الزر مخصص لكتابة المبلغ المدفوع)
+    const b = $('#tendered') && $('#tendered').parentElement;
+    if (b) b.title = t && c.total ? (t >= c.total ? 'الباقي للزبون: ' + money(t - c.total) : 'ناقص: ' + money(c.total - t)) : 'اضغط لإدخال المبلغ المدفوع';
   },
   toggleCart(show) { document.body.classList.toggle('show-cart', !!show); },
   // لوحة الأرقام تُعدّل كمية الصنف المحدد في الطلب (آخر صنف أُضيف أو الذي لمسته)
