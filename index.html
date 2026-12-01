@@ -1154,7 +1154,7 @@ const POS = {
     else if (o.type === 'dine') meta += `<button onclick="POS.pickTable()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold ${o.tableId ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-chair"></i>${o.tableId ? 'طاولة ' + esc(tableName(o.tableId)) : 'اختر الطاولة'}</button>`;
     else meta += `<button onclick="POS.editCustomer()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold min-w-0 ${o.customer.name || o.customer.phone ? 'bg-violet-500/15 border-violet-500/40 text-violet-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-user"></i><span class="truncate">${o.customer.name || o.customer.phone ? esc(o.customer.name || o.customer.phone) : (o.type === 'delivery' ? 'بيانات الزبون والعنوان' : 'اسم الزبون (اختياري)')}</span></button>`;
     if (!isQuick() && o.items.length) meta += `${o.type === 'dine' && o.tableId ? `<button onclick="POS.moveMerge()" title="نقل / دمج الطاولة" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-indigo-300 hover:text-white"><i class="fa-solid fa-right-left"></i></button>` : ''}<button onclick="POS.splitBill()" title="تقسيم الحساب" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"><i class="fa-solid fa-scissors"></i></button>`;
-    meta += `<button onclick="POS.noteMode()" title="ملاحظة على الفاتورة كاملة: اضغطه ثم اختر من الأزرار أسفل الأصناف" class="w-10 h-10 rounded-xl border ${this.barMode === 'inv' ? 'bg-amber-500 border-amber-300 text-slate-900' : o.note ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400'}"><i class="fa-solid fa-note-sticky"></i></button>
+    meta += `<button id="multiBtn" onclick="POS.toggleMulti()" title="تحديد عدة أصناف: فعّله ثم المس الأصناف، وبعد إضافة ملاحظة أو كمية أو طابعة (أو زر Enter) يُلغى التحديد ويرجع التحديد لصنف واحد" class="px-2.5 h-10 rounded-xl border text-sm font-bold whitespace-nowrap ${this.multi ? 'bg-sky-500 border-sky-300 text-slate-900' : 'bg-slate-800 border-slate-700 text-slate-300'}"><i class="fa-solid fa-check-double"></i> تحديد</button><button onclick="POS.noteMode()" title="ملاحظة على الفاتورة كاملة: اضغطه ثم اختر من الأزرار أسفل الأصناف" class="w-10 h-10 rounded-xl border ${this.barMode === 'inv' ? 'bg-amber-500 border-amber-300 text-slate-900' : o.note ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400'}"><i class="fa-solid fa-note-sticky"></i></button>
       <button onclick="POS.printPreBill()" title="${o.items.length ? 'طباعة فاتورة مبدئية قبل البيع (F6)' : 'إعادة طباعة آخر فاتورة مباعة (F6)'}" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border flex items-center justify-center bg-slate-800 border-slate-700 text-slate-300 hover:text-white whitespace-nowrap"><i class="fa-solid fa-print"></i>${o.items.length ? 'فاتورة مبدئية' : 'إعادة طباعة آخر فاتورة'}</button>
       <button onclick="POS.clear()" title="مسح الطلب (F2)" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300 hover:bg-rose-950/50"><i class="fa-solid fa-trash-can"></i></button>`;
     if (o.editInv) {
@@ -1215,9 +1215,11 @@ const POS = {
     // اللمس يحدّد/يلغي تحديد الصنف (يمكن تحديد عدة أصناف) ثم تُوزَّع عليها الملاحظات أو الطابعات من الأزرار السفلية
     if (this.armNote != null && this.barMode === 'item') { this.msel = new Set([idx]); this.sel = idx; this.clickSel = null; return this.applyNote(this.armNote, true); }
     // آخر صنف أُضيف يُظلَّل تلقائياً؛ أول لمسة على صنف آخر تلغي تظليله ثم تبدأ التحديد اليدوي
-    if (this.autoSel) { this.autoSel = false; const had = this.msel.has(idx); this.msel = new Set(); if (!had) this.msel.add(idx); }
-    else if (this.msel.has(idx)) this.msel.delete(idx); else this.msel.add(idx);
-    this.sel = this.msel.size ? idx : null; this.qtyFresh = true; this.clickSel = null;
+    // الوضع العادي: اللمس يحدّد الصنف وحده (ويلغي ما قبله). وضع «تحديد»: اللمس يضيف/يزيل أصنافاً متعددة
+    this.autoSel = false;
+    if (this.multi) { if (this.msel.has(idx)) this.msel.delete(idx); else this.msel.add(idx); }
+    else { const only = this.msel.size === 1 && this.msel.has(idx); this.msel = new Set(); if (!only) this.msel.add(idx); }
+    this.sel = this.msel.size ? [...this.msel].pop() : null; this.qtyFresh = true; this.clickSel = null;
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); });
     this.renderBar();
   },
@@ -1406,7 +1408,7 @@ const POS = {
     const n = this.cur.items.length; if (!n) return;
     const all = this.msel.size === n;
     this.msel = all ? new Set() : new Set(this.cur.items.map((_, i) => i));
-    this.sel = all ? null : n - 1; this.autoSel = false; this.qtyFresh = true;
+    this.sel = all ? null : n - 1; this.autoSel = false; this.qtyFresh = true; this.setMulti(!all);
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); }); this.renderBar();
   },
   noteMode() {
@@ -1428,7 +1430,13 @@ const POS = {
   },
   softRefresh() { this.renderItems(); this.renderBar(); },
   // بعد تطبيق ملاحظة أو توزيع طابعة يُلغى تحديد الأصناف حتى لا تتأثر بالعملية التالية
-  clearSel() { this.msel = new Set(); this.sel = null; this.autoSel = false; this.qtyFresh = true; },
+  clearSel() { this.msel = new Set(); this.sel = null; this.autoSel = false; this.qtyFresh = true; this.setMulti(false); },
+  multi: false,
+  setMulti(v) { this.multi = !!v; const b = $('#multiBtn'); if (b) { b.classList.toggle('bg-sky-500', this.multi); b.classList.toggle('border-sky-300', this.multi); b.classList.toggle('text-slate-900', this.multi); b.classList.toggle('bg-slate-800', !this.multi); b.classList.toggle('border-slate-700', !this.multi); b.classList.toggle('text-slate-300', !this.multi); } },
+  toggleMulti() {
+    if (this.multi) { this.clearSel(); } else { if (this.autoSel) { this.msel = new Set(); this.sel = null; this.autoSel = false; } this.setMulti(true); }
+    $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); }); this.renderBar();
+  },
   async manualNote() {
     const inv = this.barMode === 'inv', tg = (this.msel.size ? [...this.msel] : [this.sel]).map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
     if (!inv && !it) return toast('حدّد صنفاً في الفاتورة أولاً (أو فعّل ملاحظة الفاتورة من الزر الذي أعلاها)', 'warning');
