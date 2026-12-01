@@ -2133,6 +2133,10 @@ Inv.view = function (id) {
     if (!(await Perm.ask('refund', 'إلغاء أو إرجاع فاتورة'))) return;
     const reason = await promptBox('سبب الإلغاء / الإرجاع', { placeholder: 'مثال: خطأ في الطلب، إرجاع زبون...' });
     if (reason === null) return;
+    if (o.pay && +o.pay.credit > 0) {
+      const acc = Debt.account(custKey(o.customer));
+      if (acc && round(acc.paid - (acc.credit - +o.pay.credit)) > 0.0001 && !(await confirmBox('هذه فاتورة آجل وقد حُصِّل جزء من دين الزبون. بعد الإلغاء سيبقى للزبون رصيد لصالحه قدره ' + money(round(acc.paid - (acc.credit - +o.pay.credit))) + ' (يظهر في سجل الديون). متابعة الإلغاء؟', { ok: 'متابعة الإلغاء', danger: true }))) return;
+    }
     const sameDay = dayKey(o.date) === dayKey(Date.now());
     o.status = sameDay ? 'void' : 'refunded'; o.voidBy = App.user.name; o.voidAt = Date.now(); o.voidReason = reason;
     o.items.forEach(i => { const p = DB.products.find(x => x.id === i.pid); if (p && p.trackStock) p.stock = round(p.stock + i.qty); });
@@ -2508,6 +2512,9 @@ const Debt = {
     (DB.debtPays || []).forEach(x => { const a = acc({ name: x.name, phone: x.phone }, x.date); if (a) { a.paid += +x.amount || 0; a.pays.push(x); } });
     return [...m.values()].map(a => Object.assign(a, { credit: round(a.credit), paid: round(a.paid), balance: round(a.credit - a.paid) }));
   },
+  // الرصيد السالب = للزبون رصيد لصالحه (دفع أكثر مما عليه، أو أُلغيت فاتورة آجل بعد تحصيلها)
+  balHtml(a) { return a.balance < -0.0001 ? `<span class="text-sky-300" title="للزبون رصيد لصالحه: دفع أكثر مما عليه أو أُلغيت فاتورة آجل بعد تحصيلها">رصيد للزبون ${money(-a.balance)}</span>` : money(a.balance); },
+  balTxt(a) { return a.balance < -0.0001 ? 'رصيد للزبون ' + money(-a.balance, false) : money(a.balance, false); },
   totalOwed() { return round(this.accounts().reduce((t, a) => t + Math.max(0, a.balance), 0)); },
   account(key) { return this.accounts().find(a => a.key === key) || null; },
   balance(key) { const a = this.account(key); return a ? a.balance : 0; },
@@ -2538,7 +2545,7 @@ const Debt = {
   async collect(key) {
     const a = this.account(key); if (!a) return;
     if (!Shift.ensure()) return;
-    const w = Modal.open(`<div class="text-center mb-4"><div class="text-sm text-slate-400">${esc(a.name)} ${a.phone ? '— ' + esc(a.phone) : ''}</div><div class="text-xs text-slate-500 mt-1">الدين الحالي</div><div class="text-3xl font-extrabold num text-amber-300">${money(a.balance)}</div></div>
+    const w = Modal.open(`<div class="text-center mb-4"><div class="text-sm text-slate-400">${esc(a.name)} ${a.phone ? '— ' + esc(a.phone) : ''}</div><div class="text-xs text-slate-500 mt-1">${a.balance < 0 ? 'رصيد للزبون' : 'الدين الحالي'}</div><div class="text-3xl font-extrabold num ${a.balance < 0 ? 'text-sky-300' : 'text-amber-300'}">${money(Math.abs(a.balance))}</div></div>
       <div class="grid grid-cols-2 gap-3"><div><label class="lbl">المبلغ المُحصَّل</label><input class="inp num text-lg" type="number" step="any" value="${a.balance > 0 ? a.balance : ''}" data-am autofocus></div>
       <div><label class="lbl">طريقة الدفع</label><select class="inp" data-mt><option value="cash">نقدي</option><option value="card">بطاقة</option></select></div></div>
       <div class="mt-3"><label class="lbl">ملاحظة (اختياري)</label><input class="inp" data-nt></div>
@@ -2572,14 +2579,14 @@ const Debt = {
   statement(key) {
     const a = this.account(key); if (!a) return;
     const ev = this.rows(a);
-    const w = Modal.open(`<div class="flex justify-between items-center mb-3 text-sm"><div><b>${esc(a.name)}</b> <span class="text-slate-400 num">${esc(a.phone)}</span></div><div>الرصيد: <b class="num ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${money(a.balance)}</b></div></div>
+    const w = Modal.open(`<div class="flex justify-between items-center mb-3 text-sm"><div><b>${esc(a.name)}</b> <span class="text-slate-400 num">${esc(a.phone)}</span></div><div>الرصيد: <b class="num ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${this.balHtml(a)}</b></div></div>
       <div class="max-h-96 overflow-auto"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>دفع</th><th>الرصيد</th></tr></thead><tbody>
       ${ev.map(e => `<tr ${e.id ? `class="cursor-pointer" onclick="Inv.view('${e.id}')"` : ''}><td class="num text-xs">${fmtDT(e.at)}</td><td class="text-xs">${esc(e.d)}</td><td class="num">${e.debit ? money(e.debit, false) : ''}</td><td class="num text-emerald-400">${e.credit ? money(e.credit, false) : ''}</td><td class="num font-bold">${money(e.bal, false)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-500 py-6">لا توجد حركات</td></tr>'}
       </tbody></table></div>
       <div class="flex gap-2 justify-end mt-4"><button class="btn-ghost" data-pr><i class="fa-solid fa-print"></i> طباعة / تصدير</button>${Perm.can('debts') ? '<button class="btn-success" data-col><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button>' : ''}<button class="btn-ghost" data-close>إغلاق</button></div>`,
       { title: 'كشف حساب زبون', icon: 'fa-file-invoice', size: 'max-w-2xl' });
     $('[data-pr]', w).onclick = () => Docs.menu(() => ({ title: 'كشف حساب زبون', file: 'كشف_حساب_' + a.name, sub: a.name + (a.phone ? ' — ' + a.phone : ''),
-      kpis: [['إجمالي الآجل', money(a.credit)], ['المُحصَّل', money(a.paid), 'good'], ['الرصيد المتبقي', money(a.balance), a.balance > 0 ? 'bad' : 'good']],
+      kpis: [['إجمالي الآجل', money(a.credit)], ['المُحصَّل', money(a.paid), 'good'], [a.balance < 0 ? 'رصيد للزبون' : 'الرصيد المتبقي', a.balance < 0 ? money(-a.balance) : money(a.balance), a.balance > 0 ? 'bad' : 'good']],
       sections: [{ title: 'الحركات', cols: ['التاريخ', 'البيان', 'عليه', 'دفع', 'الرصيد'], num: [2, 3, 4], thermal: [1, 2, 3, 4], rows: ev.map(e => [fmtDT(e.at), e.d, e.debit ? money(e.debit, false) : '', e.credit ? money(e.credit, false) : '', money(e.bal, false)]), foot: ['', 'الإجمالي', money(a.credit, false), money(a.paid, false), money(a.balance, false)] }] }));
     const cb = $('[data-col]', w); if (cb) cb.onclick = () => { Modal.close(); this.collect(key); };
   },
@@ -2592,7 +2599,7 @@ const Debt = {
     return { title: 'كشف الديون', file: 'الديون', sub: 'حتى ' + fmtDT(Date.now()),
       kpis: [['عدد الزبائن', l.filter(a => a.balance > 0).length], ['إجمالي الديون المتبقية', money(l.reduce((t, a) => t + Math.max(0, a.balance), 0)), 'bad']],
       sections: [{ title: 'الزبائن', cols: ['الزبون', 'الهاتف', 'إجمالي الآجل', 'المُحصَّل', 'المتبقي', 'آخر حركة'], num: [2, 3, 4], thermal: [0, 4],
-        rows: l.map(a => [a.name, a.phone, money(a.credit, false), money(a.paid, false), money(a.balance, false), fmtDate(a.last)]),
+        rows: l.map(a => [a.name, a.phone, money(a.credit, false), money(a.paid, false), this.balTxt(a), fmtDate(a.last)]),
         foot: ['الإجمالي', '', money(l.reduce((t, a) => t + a.credit, 0), false), money(l.reduce((t, a) => t + a.paid, 0), false), money(l.reduce((t, a) => t + a.balance, 0), false), ''] }] };
   }
 };
@@ -2603,7 +2610,7 @@ VIEWS.debts = (el) => {
     <div class="flex flex-wrap gap-2 items-center mb-3"><input id="debtQ" class="inp w-64 py-1.5 text-xs" placeholder="بحث بالاسم أو الهاتف" value="${esc(Debt.q)}" oninput="Debt.q=this.value;clearTimeout(Debt._t);Debt._t=setTimeout(()=>{App.refresh();const i=$('#debtQ');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
       <label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" ${Debt.showAll ? 'checked' : ''} onchange="Debt.showAll=this.checked;App.refresh()"> إظهار الحسابات المسددة</label></div>
     <div class="card overflow-auto"><table class="tbl"><thead><tr><th>الزبون</th><th>الهاتف</th><th>إجمالي الآجل</th><th>المُحصَّل</th><th>المتبقي</th><th>آخر حركة</th><th></th></tr></thead><tbody>
-    ${l.map(a => `<tr><td class="font-bold">${esc(a.name)}</td><td class="num text-xs">${esc(a.phone)}</td><td class="num">${money(a.credit)}</td><td class="num text-emerald-400">${money(a.paid)}</td><td class="num font-bold ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${money(a.balance)}</td><td class="num text-xs">${fmtDT(a.last)}</td>
+    ${l.map(a => `<tr><td class="font-bold">${esc(a.name)}</td><td class="num text-xs">${esc(a.phone)}</td><td class="num">${money(a.credit)}</td><td class="num text-emerald-400">${money(a.paid)}</td><td class="num font-bold ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${Debt.balHtml(a)}</td><td class="num text-xs">${fmtDT(a.last)}</td>
       <td class="whitespace-nowrap"><button class="btn-success text-xs py-1" onclick="Debt.collect('${a.key}')"><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button> <button class="btn-ghost text-xs py-1" onclick="Debt.statement('${a.key}')"><i class="fa-solid fa-file-invoice"></i> كشف حساب</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-10">لا توجد ديون — للبيع بالآجل اضغط «آجل» في شاشة البيع، أو فعّل «آجل» في الدفع المختلط لتسجيل الباقي ديناً</td></tr>'}
     </tbody></table></div>`;
 };
