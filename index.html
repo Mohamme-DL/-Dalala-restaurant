@@ -1176,11 +1176,11 @@ const POS = {
       `<div class="pt-2 mt-1 border-t border-slate-800 flex justify-between items-center"><span class="text-base font-bold text-slate-100">الإجمالي:</span><span class="text-2xl font-extrabold num text-emerald-400">${money(c.total)}</span></div>`;
 
     if (!$('#numpad').children.length) {
-      const keys = ['7', '8', '9', 'C', '4', '5', '6', '+', '1', '2', '3', '−', '0', '⌫', 'DEL'];
+      const keys = ['7', '8', '9', 'C', '4', '5', '6', '+', '1', '2', '3', '−', '0', '⌫', 'DEL', '↵'];
       $('#numpad').innerHTML = keys.map(k => {
-        const cls = k === 'C' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40' : (k === '+' || k === '−') ? 'bg-slate-800/80 text-sky-400 text-xl' : k === '⌫' ? 'text-amber-300' : k === 'DEL' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40 text-sm' : '';
-        const title = k === 'C' ? 'إرجاع الكمية إلى 1' : k === 'DEL' ? 'حذف الصنف المحدد' : (k === '+' ? 'زيادة الكمية' : k === '−' ? 'إنقاص الكمية' : '');
-        return `<button onclick="POS.numKey('${k}')" ${title ? `title="${title}"` : ''} class="numkey ${cls}${k === '0' ? ' col-span-2' : ''}">${k === 'DEL' ? '<i class="fa-solid fa-trash-can"></i>' : k}</button>`;
+        const cls = k === 'C' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40' : (k === '+' || k === '−') ? 'bg-slate-800/80 text-sky-400 text-xl' : k === '⌫' ? 'text-amber-300' : k === 'DEL' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40 text-sm' : k === '↵' ? 'bg-emerald-600/80 hover:bg-emerald-500 text-white border-emerald-500/40' : '';
+        const title = k === '↵' ? 'إنهاء: إلغاء تحديد الأصناف بعد ضبط كمياتها' : k === 'C' ? 'إرجاع الكمية إلى 1' : k === 'DEL' ? 'حذف الصنف المحدد' : (k === '+' ? 'زيادة الكمية' : k === '−' ? 'إنقاص الكمية' : '');
+        return `<button onclick="POS.numKey('${k}')" ${title ? `title="${title}"` : ''} class="numkey ${cls}">${k === 'DEL' ? '<i class="fa-solid fa-trash-can"></i>' : k === '↵' ? '<i class="fa-solid fa-turn-down fa-rotate-90"></i>' : k}</button>`;
       }).join('');
     }
     this.msel = new Set([...this.msel].filter(x => x < o.items.length));
@@ -1229,6 +1229,7 @@ const POS = {
   // لوحة الأرقام تُطبَّق على كل الأصناف المحددة معاً (إن لم يُحدَّد شيء فعلى آخر صنف أُضيف كما كان)
   async numKey(k) {
     const items = this.cur.items;
+    if (k === '↵') { this.clearSel(); $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); }); this.renderBar(); return; }
     if (!items.length) return;
     if (this.sel == null || this.sel >= items.length) { this.sel = items.length - 1; this.qtyFresh = true; }
     const idxs = this.msel.size ? [...this.msel].filter(i => i < items.length).sort((a, b) => a - b) : [this.sel];
@@ -1274,8 +1275,8 @@ const POS = {
     if (p.trackStock && p.stock - this.qtyInCart(pid) <= 0) toast(`تنبيه: مخزون "${p.name}" نفد`, 'warning');
     Inventory.warn(p, this.qtyInCart(pid) + 1);
     const ex = this.cur.items.find(i => i.pid === pid && !i.note && i.price === p.price);
-    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); this.msel = new Set([this.sel]); }
-    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set([this.sel]); }
+    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); this.msel = new Set(); }
+    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set(); }
     this.qtyFresh = true;
     beep(); this.renderOrder(); this.renderGrid();
   },
@@ -1412,7 +1413,7 @@ const POS = {
       const cur = this.noteTags(this.cur.note), at = cur.indexOf(t); at >= 0 ? cur.splice(at, 1) : cur.push(t);
       this.cur.note = cur.join('، '); return this.renderOrder();
     }
-    const tg = (this.msel.size ? [...this.msel] : [this.sel]).map(x => this.cur.items[x]).filter(Boolean);
+    const tg = [...this.msel].map(x => this.cur.items[x]).filter(Boolean);
     if (!tg.length) { this.armNote = this.armNote === i ? null : i; this.renderBar(); return toast(this.armNote == null ? 'أُلغي التفعيل' : 'اضغط الآن على الصنف في الفاتورة ليُضاف له: ' + t, 'info'); }
     const allHave = tg.every(x => this.noteTags(x.note).includes(t));
     tg.forEach(it => { const cur = this.noteTags(it.note), at = cur.indexOf(t); if (fromSel || !allHave) { if (at < 0) cur.push(t); } else if (at >= 0) cur.splice(at, 1); it.note = cur.join('، '); });
@@ -1421,7 +1422,7 @@ const POS = {
   // بعد تطبيق ملاحظة أو توزيع طابعة يُلغى تحديد الأصناف حتى لا تتأثر بالعملية التالية
   clearSel() { this.msel = new Set(); this.sel = null; this.qtyFresh = true; },
   async manualNote() {
-    const inv = this.barMode === 'inv', tg = (this.msel.size ? [...this.msel] : [this.sel]).map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
+    const inv = this.barMode === 'inv', tg = [...this.msel].map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
     if (!inv && !it) return toast('حدّد صنفاً في الفاتورة أولاً (أو فعّل ملاحظة الفاتورة من الزر الذي أعلاها)', 'warning');
     // إن كان للصنف المحدد (أو الفاتورة) ملاحظة فتُفتح للتعديل بنفس الزر: الحفظ يستبدل النص كاملاً، والمسح يحذفها
     const cur0 = inv ? String(this.cur.note || '') : (tg.every(x => String(x.note || '') === String(it.note || '')) ? String(it.note || '') : '');
@@ -1446,7 +1447,6 @@ const POS = {
   },
   prnName(k) { return k.label || ('طابعة ' + k.n); },
   assignPrinter(n) {
-    if (!this.msel.size && this.sel != null) this.msel = new Set([this.sel]);
     if (!this.msel.size) return toast('حدّد أصنافاً من الفاتورة أولاً ثم اضغط الطابعة', 'warning');
     const all = [...this.msel].map(i => this.cur.items[i]).filter(Boolean), allOn = all.every(i => i.prn === n);
     const st = S(); st.prnMemo = st.prnMemo || {};
@@ -1482,7 +1482,7 @@ const POS = {
         + `<button type="button" onclick="POS.exitPrinter(false)" class="btn-ghost" style="min-height:${SZ[0]}px" title="رجوع بدون توزيع (تُطبع التذكرة بالطريقة المعتادة)">بدون توزيع</button>`;
     } else {
       const k = m === 'inv' ? 'inv' : 'item', list = NotePre.list(k);
-      const tgs = m === 'inv' ? [] : (this.msel.size ? [...this.msel] : [this.sel]).map(x => o.items[x]).filter(Boolean);
+      const tgs = m === 'inv' ? [] : [...this.msel].map(x => o.items[x]).filter(Boolean);
       const cur = m === 'inv' ? this.noteTags(o.note) : (tgs.length && tgs.every(x => this.noteTags(x.note).includes('\u0000')) ? [] : (tgs[0] ? this.noteTags(tgs[0].note).filter(t => tgs.every(x => this.noteTags(x.note).includes(t))) : []));
       const tgt = m === 'inv' ? 'الفاتورة كاملة' : (tgs.length > 1 ? tgs.length + ' أصناف محددة' : tgs.length ? esc(tgs[0].name) : 'المس صنفاً أو أكثر في الفاتورة');
       head = `<b class="text-amber-300"><i class="fa-solid fa-comment-dots"></i> ملاحظات ${m === 'inv' ? 'الفاتورة' : 'الصنف'}</b> <span class="text-slate-400">— ${tgt}${m === 'inv' ? ' <button type="button" class="underline text-slate-300" onclick="POS.noteMode()">رجوع لملاحظات الأصناف</button>' : ''}</span>`;
