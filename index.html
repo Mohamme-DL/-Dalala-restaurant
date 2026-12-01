@@ -1176,11 +1176,11 @@ const POS = {
       `<div class="pt-2 mt-1 border-t border-slate-800 flex justify-between items-center"><span class="text-base font-bold text-slate-100">الإجمالي:</span><span class="text-2xl font-extrabold num text-emerald-400">${money(c.total)}</span></div>`;
 
     if (!$('#numpad').children.length) {
-      const keys = ['7', '8', '9', 'C', '4', '5', '6', '+', '1', '2', '3', '−', '0', '⌫', 'DEL', '↵'];
+      const keys = ['7', '8', '9', 'C', '4', '5', '6', '+', '1', '2', '3', '−', '0', '⌫', '↵'];
       $('#numpad').innerHTML = keys.map(k => {
         const cls = k === 'C' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40' : (k === '+' || k === '−') ? 'bg-slate-800/80 text-sky-400 text-xl' : k === '⌫' ? 'text-amber-300' : k === 'DEL' ? 'bg-rose-950/50 hover:bg-rose-900 text-rose-300 border-rose-800/40 text-sm' : k === '↵' ? 'bg-emerald-600/80 hover:bg-emerald-500 text-white border-emerald-500/40' : '';
         const title = k === '↵' ? 'إنهاء: إلغاء تحديد الأصناف بعد ضبط كمياتها' : k === 'C' ? 'إرجاع الكمية إلى 1' : k === 'DEL' ? 'حذف الصنف المحدد' : (k === '+' ? 'زيادة الكمية' : k === '−' ? 'إنقاص الكمية' : '');
-        return `<button onclick="POS.numKey('${k}')" ${title ? `title="${title}"` : ''} class="numkey ${cls}">${k === 'DEL' ? '<i class="fa-solid fa-trash-can"></i>' : k === '↵' ? '<i class="fa-solid fa-turn-down fa-rotate-90"></i>' : k}</button>`;
+        return `<button onclick="POS.numKey('${k}')" ${title ? `title="${title}"` : ''} class="numkey ${cls}${k === '↵' ? ' col-span-2' : ''}">${k === 'DEL' ? '<i class="fa-solid fa-trash-can"></i>' : k === '↵' ? '<i class="fa-solid fa-turn-down fa-rotate-90"></i>' : k}</button>`;
       }).join('');
     }
     this.msel = new Set([...this.msel].filter(x => x < o.items.length));
