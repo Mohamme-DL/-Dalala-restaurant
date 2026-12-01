@@ -18,6 +18,6 @@ for k in full demo; do
 done
 cd "$REPO/webview2/nsis"
 makensis -V1 -INPUTCHARSET UTF8 "-DVER=$VER" "-DSRC=$W/full" restaurant.nsi
-makensis -V1 -INPUTCHARSET UTF8 -DDEMO=1 "-DSRC=$W/demo" restaurant.nsi
+makensis -V1 -INPUTCHARSET UTF8 -DDEMO=1 "-DVER=$VER" "-DSRC=$W/demo" restaurant.nsi
 mv Dalala-Restaurant-*Setup-*-WebView2.exe "$OUT"/
 echo "done -> $OUT (set VER in restaurant.nsi to $VER first)"
