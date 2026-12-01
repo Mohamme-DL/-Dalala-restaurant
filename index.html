@@ -2133,14 +2133,19 @@ Inv.view = function (id) {
     if (!(await Perm.ask('refund', 'إلغاء أو إرجاع فاتورة'))) return;
     const reason = await promptBox('سبب الإلغاء / الإرجاع', { placeholder: 'مثال: خطأ في الطلب، إرجاع زبون...' });
     if (reason === null) return;
+    // فاتورة آجل: بعد الإلغاء لا دين على الزبون؛ وإن كان قد دفع جزءاً منها يُرَدّ له ما دفعه فقط (يُسجَّل خروجاً نقدياً من الصندوق)
+    let refundAmt = 0;
     if (o.pay && +o.pay.credit > 0) {
       const acc = Debt.account(custKey(o.customer));
-      if (acc && round(acc.paid - (acc.credit - +o.pay.credit)) > 0.0001 && !(await confirmBox('هذه فاتورة آجل وقد حُصِّل جزء من دين الزبون. بعد الإلغاء سيبقى للزبون رصيد لصالحه قدره ' + money(round(acc.paid - (acc.credit - +o.pay.credit))) + ' (يظهر في سجل الديون). متابعة الإلغاء؟', { ok: 'متابعة الإلغاء', danger: true }))) return;
+      refundAmt = acc ? Math.min(round(acc.paid - (acc.credit - +o.pay.credit)), +o.pay.credit) : 0;
+      if (refundAmt > 0.0001 && !(await confirmBox('هذه فاتورة آجل، وقد دفع الزبون منها ' + money(refundAmt) + '. بعد الإلغاء لا دين عليه، وسيُرَدّ له ما دفعه (' + money(refundAmt) + ') نقداً ويُسجَّل خروجاً من الصندوق. متابعة؟', { ok: 'إلغاء ورد المبلغ', danger: true }))) return;
+      if (refundAmt <= 0.0001) refundAmt = 0;
     }
     const sameDay = dayKey(o.date) === dayKey(Date.now());
     o.status = sameDay ? 'void' : 'refunded'; o.voidBy = App.user.name; o.voidAt = Date.now(); o.voidReason = reason;
     o.items.forEach(i => { const p = DB.products.find(x => x.id === i.pid); if (p && p.trackStock) p.stock = round(p.stock + i.qty); });
     Inventory.restore(o.mats);
+    if (refundAmt > 0) Debt.recordRefund(o.customer, refundAmt, 'رد مبلغ بعد ' + (o.status === 'void' ? 'إلغاء' : 'إرجاع') + ' فاتورة #' + o.no, o.id);
     logAct(o.status === 'void' ? 'إلغاء فاتورة' : 'إرجاع فاتورة', '#' + o.no + ' — ' + reason);
     Store.saveNow(); Modal.closeAll(); App.refresh(); toast('تم إلغاء الفاتورة', 'warning');
   };
@@ -2512,6 +2517,18 @@ const Debt = {
     (DB.debtPays || []).forEach(x => { const a = acc({ name: x.name, phone: x.phone }, x.date); if (a) { a.paid += +x.amount || 0; a.pays.push(x); } });
     return [...m.values()].map(a => Object.assign(a, { credit: round(a.credit), paid: round(a.paid), balance: round(a.credit - a.paid) }));
   },
+  recordRefund(c, amount, note, invId) {
+    const sh = Shift.current();
+    DB.debtPays.push({ id: uid(), key: custKey(c), name: c.name || '', phone: c.phone || '', amount: -round(amount), method: 'cash', note, refundOf: invId || null, date: Date.now(), shiftId: sh ? sh.id : null, userId: App.user.id, userName: App.user.name });
+    logAct('رد مبلغ لزبون', (c.name || '') + ' — ' + money(amount));
+  },
+  async refund(key) {
+    const a = this.account(key); if (!a || a.balance >= -0.0001) return;
+    if (!(await Perm.ask('debts', 'رد مبلغ لزبون'))) return;
+    if (!(await confirmBox('رد ' + money(-a.balance) + ' نقداً إلى ' + a.name + '؟ سيُسجَّل خروجاً من الصندوق ويصبح رصيده صفراً.', { ok: 'رد المبلغ' }))) return;
+    this.recordRefund({ name: a.name, phone: a.phone }, -a.balance, 'رد رصيد الزبون');
+    Store.saveNow(); App.refresh(); toast('تم رد المبلغ للزبون', 'success');
+  },
   // الرصيد السالب = للزبون رصيد لصالحه (دفع أكثر مما عليه، أو أُلغيت فاتورة آجل بعد تحصيلها)
   balHtml(a) { return a.balance < -0.0001 ? `<span class="text-sky-300" title="للزبون رصيد لصالحه: دفع أكثر مما عليه أو أُلغيت فاتورة آجل بعد تحصيلها">رصيد للزبون ${money(-a.balance)}</span>` : money(a.balance); },
   balTxt(a) { return a.balance < -0.0001 ? 'رصيد للزبون ' + money(-a.balance, false) : money(a.balance, false); },
@@ -2572,7 +2589,7 @@ const Debt = {
   },
   rows(a) {
     const ev = a.invs.map(o => ({ at: o.date, d: 'فاتورة #' + o.no, debit: +o.pay.credit, credit: 0, id: o.id }))
-      .concat(a.pays.map(x => ({ at: x.date, d: 'تحصيل ' + (x.method === 'card' ? 'بطاقة' : 'نقدي') + (x.note ? ' — ' + x.note : ''), debit: 0, credit: +x.amount })))
+      .concat(a.pays.map(x => +x.amount < 0 ? ({ at: x.date, d: x.note || 'رد مبلغ للزبون', debit: -x.amount, credit: 0 }) : ({ at: x.date, d: 'تحصيل ' + (x.method === 'card' ? 'بطاقة' : 'نقدي') + (x.note ? ' — ' + x.note : ''), debit: 0, credit: +x.amount })))
       .sort((p, q) => p.at - q.at);
     let bal = 0; ev.forEach(e => { bal = round(bal + e.debit - e.credit); e.bal = bal; }); return ev;
   },
@@ -2583,12 +2600,12 @@ const Debt = {
       <div class="max-h-96 overflow-auto"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>دفع</th><th>الرصيد</th></tr></thead><tbody>
       ${ev.map(e => `<tr ${e.id ? `class="cursor-pointer" onclick="Inv.view('${e.id}')"` : ''}><td class="num text-xs">${fmtDT(e.at)}</td><td class="text-xs">${esc(e.d)}</td><td class="num">${e.debit ? money(e.debit, false) : ''}</td><td class="num text-emerald-400">${e.credit ? money(e.credit, false) : ''}</td><td class="num font-bold">${money(e.bal, false)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-500 py-6">لا توجد حركات</td></tr>'}
       </tbody></table></div>
-      <div class="flex gap-2 justify-end mt-4"><button class="btn-ghost" data-pr><i class="fa-solid fa-print"></i> طباعة / تصدير</button>${Perm.can('debts') ? '<button class="btn-success" data-col><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button>' : ''}<button class="btn-ghost" data-close>إغلاق</button></div>`,
+      <div class="flex gap-2 justify-end mt-4"><button class="btn-ghost" data-pr><i class="fa-solid fa-print"></i> طباعة / تصدير</button>${Perm.can('debts') ? (a.balance < -0.0001 ? '<button class="btn-primary" data-col><i class="fa-solid fa-rotate-left"></i> رد المبلغ</button>' : '<button class="btn-success" data-col><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button>') : ''}<button class="btn-ghost" data-close>إغلاق</button></div>`,
       { title: 'كشف حساب زبون', icon: 'fa-file-invoice', size: 'max-w-2xl' });
     $('[data-pr]', w).onclick = () => Docs.menu(() => ({ title: 'كشف حساب زبون', file: 'كشف_حساب_' + a.name, sub: a.name + (a.phone ? ' — ' + a.phone : ''),
       kpis: [['إجمالي الآجل', money(a.credit)], ['المُحصَّل', money(a.paid), 'good'], [a.balance < 0 ? 'رصيد للزبون' : 'الرصيد المتبقي', a.balance < 0 ? money(-a.balance) : money(a.balance), a.balance > 0 ? 'bad' : 'good']],
       sections: [{ title: 'الحركات', cols: ['التاريخ', 'البيان', 'عليه', 'دفع', 'الرصيد'], num: [2, 3, 4], thermal: [1, 2, 3, 4], rows: ev.map(e => [fmtDT(e.at), e.d, e.debit ? money(e.debit, false) : '', e.credit ? money(e.credit, false) : '', money(e.bal, false)]), foot: ['', 'الإجمالي', money(a.credit, false), money(a.paid, false), money(a.balance, false)] }] }));
-    const cb = $('[data-col]', w); if (cb) cb.onclick = () => { Modal.close(); this.collect(key); };
+    const cb = $('[data-col]', w); if (cb) cb.onclick = () => { Modal.close(); a.balance < -0.0001 ? this.refund(key) : this.collect(key); };
   },
   list() {
     const q = this.q.trim().toLowerCase();
@@ -2611,7 +2628,7 @@ VIEWS.debts = (el) => {
       <label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" ${Debt.showAll ? 'checked' : ''} onchange="Debt.showAll=this.checked;App.refresh()"> إظهار الحسابات المسددة</label></div>
     <div class="card overflow-auto"><table class="tbl"><thead><tr><th>الزبون</th><th>الهاتف</th><th>إجمالي الآجل</th><th>المُحصَّل</th><th>المتبقي</th><th>آخر حركة</th><th></th></tr></thead><tbody>
     ${l.map(a => `<tr><td class="font-bold">${esc(a.name)}</td><td class="num text-xs">${esc(a.phone)}</td><td class="num">${money(a.credit)}</td><td class="num text-emerald-400">${money(a.paid)}</td><td class="num font-bold ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${Debt.balHtml(a)}</td><td class="num text-xs">${fmtDT(a.last)}</td>
-      <td class="whitespace-nowrap"><button class="btn-success text-xs py-1" onclick="Debt.collect('${a.key}')"><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button> <button class="btn-ghost text-xs py-1" onclick="Debt.statement('${a.key}')"><i class="fa-solid fa-file-invoice"></i> كشف حساب</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-10">لا توجد ديون — للبيع بالآجل اضغط «آجل» في شاشة البيع، أو فعّل «آجل» في الدفع المختلط لتسجيل الباقي ديناً</td></tr>'}
+      <td class="whitespace-nowrap">${a.balance < -0.0001 ? `<button class="btn-primary text-xs py-1" onclick="Debt.refund('${a.key}')"><i class="fa-solid fa-rotate-left"></i> رد المبلغ</button>` : `<button class="btn-success text-xs py-1" onclick="Debt.collect('${a.key}')"><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button>`} <button class="btn-ghost text-xs py-1" onclick="Debt.statement('${a.key}')"><i class="fa-solid fa-file-invoice"></i> كشف حساب</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-10">لا توجد ديون — للبيع بالآجل اضغط «آجل» في شاشة البيع، أو فعّل «آجل» في الدفع المختلط لتسجيل الباقي ديناً</td></tr>'}
     </tbody></table></div>`;
 };
 /* ---------------- Raw materials, recipes, purchases ---------------- */
