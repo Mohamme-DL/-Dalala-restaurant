@@ -1209,7 +1209,9 @@ const POS = {
   itemClick(idx) {
     // اللمس يحدّد/يلغي تحديد الصنف (يمكن تحديد عدة أصناف) ثم تُوزَّع عليها الملاحظات أو الطابعات من الأزرار السفلية
     if (this.armNote != null && this.barMode === 'item') { this.msel = new Set([idx]); this.sel = idx; this.clickSel = null; return this.applyNote(this.armNote, true); }
-    if (this.msel.has(idx)) this.msel.delete(idx); else this.msel.add(idx);
+    // آخر صنف أُضيف يُظلَّل تلقائياً؛ أول لمسة على صنف آخر تلغي تظليله ثم تبدأ التحديد اليدوي
+    if (this.autoSel) { this.autoSel = false; const had = this.msel.has(idx); this.msel = new Set(); if (!had) this.msel.add(idx); }
+    else if (this.msel.has(idx)) this.msel.delete(idx); else this.msel.add(idx);
     this.sel = this.msel.size ? idx : null; this.qtyFresh = true; this.clickSel = null;
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); });
     this.renderBar();
@@ -1275,9 +1277,9 @@ const POS = {
     if (p.trackStock && p.stock - this.qtyInCart(pid) <= 0) toast(`تنبيه: مخزون "${p.name}" نفد`, 'warning');
     Inventory.warn(p, this.qtyInCart(pid) + 1);
     const ex = this.cur.items.find(i => i.pid === pid && !i.note && i.price === p.price);
-    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); this.msel = new Set(); }
-    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set(); }
-    this.qtyFresh = true;
+    if (ex) { ex.qty++; this.sel = this.cur.items.indexOf(ex); this.msel = new Set([this.sel]); }
+    else { this.cur.items.push({ pid, name: p.name, price: p.price, cost: unitCost(p), qty: 1, note: '', sent: 0, kitchen: p.kitchen !== false }); this.sel = this.cur.items.length - 1; this.msel = new Set([this.sel]); }
+    this.autoSel = true; this.qtyFresh = true;
     beep(); this.renderOrder(); this.renderGrid();
   },
   qtyInCart(pid) { return this.cur.items.filter(i => i.pid === pid).reduce((a, i) => a + i.qty, 0); },
@@ -1399,7 +1401,7 @@ const POS = {
     const n = this.cur.items.length; if (!n) return;
     const all = this.msel.size === n;
     this.msel = all ? new Set() : new Set(this.cur.items.map((_, i) => i));
-    this.sel = all ? null : n - 1; this.qtyFresh = true;
+    this.sel = all ? null : n - 1; this.autoSel = false; this.qtyFresh = true;
     $$('#orderItems [data-row]').forEach(r => { r.style.cssText = this.rowStyle(+r.dataset.row); }); this.renderBar();
   },
   noteMode() {
@@ -1420,7 +1422,7 @@ const POS = {
     this.armNote = null; this.clearSel(); this.renderOrder();
   },
   // بعد تطبيق ملاحظة أو توزيع طابعة يُلغى تحديد الأصناف حتى لا تتأثر بالعملية التالية
-  clearSel() { this.msel = new Set(); this.sel = null; this.qtyFresh = true; },
+  clearSel() { this.msel = new Set(); this.sel = null; this.autoSel = false; this.qtyFresh = true; },
   async manualNote() {
     const inv = this.barMode === 'inv', tg = [...this.msel].map(x => this.cur.items[x]).filter(Boolean), it = tg[0];
     if (!inv && !it) return toast('حدّد صنفاً في الفاتورة أولاً (أو فعّل ملاحظة الفاتورة من الزر الذي أعلاها)', 'warning');
