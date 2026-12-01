@@ -1113,31 +1113,9 @@ const POS = {
   },
 
   /* ---------- order panel ---------- */
-  renderOrder() {
-    const o = this.cur, c = calcOrder(o);
-    $('#orderTypeTabs').innerHTML = Object.keys(TYPES).map(k => `
-      <button onclick="POS.setType('${k}')" class="press flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition ${o.type === k ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'}"><i class="fa-solid ${TYPES[k].icon}"></i>${TYPES[k].name}</button>`).join('');
-
-    let meta = '';
-    if (isQuick()) meta += `<button onclick="POS.editCustomer()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold min-w-0 ${o.customer.name ? 'bg-violet-500/15 border-violet-500/40 text-violet-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-bolt text-amber-300"></i><span class="truncate">${o.customer.name ? esc(o.customer.name) : 'بيع فوري — اسم الزبون (اختياري)'}</span></button>`;
-    else if (o.type === 'dine') meta += `<button onclick="POS.pickTable()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold ${o.tableId ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-chair"></i>${o.tableId ? 'طاولة ' + esc(tableName(o.tableId)) : 'اختر الطاولة'}</button>`;
-    else meta += `<button onclick="POS.editCustomer()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold min-w-0 ${o.customer.name || o.customer.phone ? 'bg-violet-500/15 border-violet-500/40 text-violet-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-user"></i><span class="truncate">${o.customer.name || o.customer.phone ? esc(o.customer.name || o.customer.phone) : (o.type === 'delivery' ? 'بيانات الزبون والعنوان' : 'اسم الزبون (اختياري)')}</span></button>`;
-    if (!isQuick() && o.items.length) meta += `${o.type === 'dine' && o.tableId ? `<button onclick="POS.moveMerge()" title="نقل / دمج الطاولة" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-indigo-300 hover:text-white"><i class="fa-solid fa-right-left"></i></button>` : ''}<button onclick="POS.splitBill()" title="تقسيم الحساب" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"><i class="fa-solid fa-scissors"></i></button>`;
-    meta += `<button onclick="POS.noteMode()" title="ملاحظة على الفاتورة كاملة: اضغطه ثم اختر من الأزرار أسفل الأصناف" class="w-10 h-10 rounded-xl border ${this.barMode === 'inv' ? 'bg-amber-500 border-amber-300 text-slate-900' : o.note ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400'}"><i class="fa-solid fa-note-sticky"></i></button>
-      <button onclick="POS.printPreBill()" title="${o.items.length ? 'طباعة فاتورة مبدئية قبل البيع (F6)' : 'إعادة طباعة آخر فاتورة مباعة (F6)'}" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border flex items-center justify-center bg-slate-800 border-slate-700 text-slate-300 hover:text-white whitespace-nowrap"><i class="fa-solid fa-print"></i>${o.items.length ? 'فاتورة مبدئية' : 'إعادة طباعة آخر فاتورة'}</button>
-      <button onclick="POS.clear()" title="مسح الطلب (F2)" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300 hover:bg-rose-950/50"><i class="fa-solid fa-trash-can"></i></button>`;
-    if (o.editInv) {
-      const inv = DB.orders.find(x => x.id === o.editInv) || {};
-      meta = `<div class="flex-1 min-w-0 px-3 py-2 rounded-xl border bg-amber-500/15 border-amber-500/40 text-amber-200 text-sm font-bold truncate"><i class="fa-solid fa-pen-to-square"></i> تعديل فاتورة #${inv.no} — ${esc(orderLabel(o))}</div>
-        <button onclick="Inv.nav(-1)" title="الفاتورة الأحدث" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-right"></i></button>
-        <button onclick="Inv.nav(1)" title="الفاتورة الأقدم" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-left"></i></button>
-        <button onclick="POS.printPreBill()" title="إعادة طباعة الفاتورة بنفس رقمها ورقم الطلب" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border bg-slate-800 border-slate-700 text-sky-300 flex items-center"><i class="fa-solid fa-print"></i> طباعة</button>
-        <button onclick="Inv.cancelEdit()" title="إلغاء التعديل" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300"><i class="fa-solid fa-xmark"></i></button>`;
-      $('#orderTypeTabs').innerHTML = '';
-    }
-    $('#orderMeta').innerHTML = meta;
-    this.renderStrip();
-
+  // إعادة رسم قائمة الأصناف وحدها (دون الأزرار العلوية) — تُستعمل عند تغيير ملاحظة أو طابعة حتى لا تهتز الشاشة
+  renderItems() {
+    const o = this.cur;
     const box = $('#orderItems');
     const keepTop = box.scrollTop, keepKey = (o.id || 'new') + ':' + o.items.length, grew = this._scrKey && this._scrKey.split(':')[0] === keepKey.split(':')[0] ? o.items.length > +this._scrKey.split(':')[1] : true;
     this._scrKey = keepKey;
@@ -1165,6 +1143,33 @@ const POS = {
       // الانتقال لآخر صنف فقط عند إضافة صنف جديد؛ غير ذلك يبقى موضع التمرير كما هو (لا نقفز عند + أو لوحة الأرقام)
       box.scrollTop = grew ? box.scrollHeight : keepTop;
     }
+  },
+  renderOrder() {
+    const o = this.cur, c = calcOrder(o);
+    $('#orderTypeTabs').innerHTML = Object.keys(TYPES).map(k => `
+      <button onclick="POS.setType('${k}')" class="press flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-bold transition ${o.type === k ? 'bg-sky-600 text-white shadow' : 'text-slate-400 hover:text-white'}"><i class="fa-solid ${TYPES[k].icon}"></i>${TYPES[k].name}</button>`).join('');
+
+    let meta = '';
+    if (isQuick()) meta += `<button onclick="POS.editCustomer()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold min-w-0 ${o.customer.name ? 'bg-violet-500/15 border-violet-500/40 text-violet-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-bolt text-amber-300"></i><span class="truncate">${o.customer.name ? esc(o.customer.name) : 'بيع فوري — اسم الزبون (اختياري)'}</span></button>`;
+    else if (o.type === 'dine') meta += `<button onclick="POS.pickTable()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold ${o.tableId ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-chair"></i>${o.tableId ? 'طاولة ' + esc(tableName(o.tableId)) : 'اختر الطاولة'}</button>`;
+    else meta += `<button onclick="POS.editCustomer()" class="press flex-1 flex items-center gap-2 px-3 py-2 rounded-xl border text-sm font-bold min-w-0 ${o.customer.name || o.customer.phone ? 'bg-violet-500/15 border-violet-500/40 text-violet-200' : 'bg-slate-800 border-dashed border-slate-600 text-slate-400'}"><i class="fa-solid fa-user"></i><span class="truncate">${o.customer.name || o.customer.phone ? esc(o.customer.name || o.customer.phone) : (o.type === 'delivery' ? 'بيانات الزبون والعنوان' : 'اسم الزبون (اختياري)')}</span></button>`;
+    if (!isQuick() && o.items.length) meta += `${o.type === 'dine' && o.tableId ? `<button onclick="POS.moveMerge()" title="نقل / دمج الطاولة" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-indigo-300 hover:text-white"><i class="fa-solid fa-right-left"></i></button>` : ''}<button onclick="POS.splitBill()" title="تقسيم الحساب" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-emerald-300 hover:text-white"><i class="fa-solid fa-scissors"></i></button>`;
+    meta += `<button onclick="POS.noteMode()" title="ملاحظة على الفاتورة كاملة: اضغطه ثم اختر من الأزرار أسفل الأصناف" class="w-10 h-10 rounded-xl border ${this.barMode === 'inv' ? 'bg-amber-500 border-amber-300 text-slate-900' : o.note ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-slate-800 border-slate-700 text-slate-400'}"><i class="fa-solid fa-note-sticky"></i></button>
+      <button onclick="POS.printPreBill()" title="${o.items.length ? 'طباعة فاتورة مبدئية قبل البيع (F6)' : 'إعادة طباعة آخر فاتورة مباعة (F6)'}" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border flex items-center justify-center bg-slate-800 border-slate-700 text-slate-300 hover:text-white whitespace-nowrap"><i class="fa-solid fa-print"></i>${o.items.length ? 'فاتورة مبدئية' : 'إعادة طباعة آخر فاتورة'}</button>
+      <button onclick="POS.clear()" title="مسح الطلب (F2)" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300 hover:bg-rose-950/50"><i class="fa-solid fa-trash-can"></i></button>`;
+    if (o.editInv) {
+      const inv = DB.orders.find(x => x.id === o.editInv) || {};
+      meta = `<div class="flex-1 min-w-0 px-3 py-2 rounded-xl border bg-amber-500/15 border-amber-500/40 text-amber-200 text-sm font-bold truncate"><i class="fa-solid fa-pen-to-square"></i> تعديل فاتورة #${inv.no} — ${esc(orderLabel(o))}</div>
+        <button onclick="Inv.nav(-1)" title="الفاتورة الأحدث" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-right"></i></button>
+        <button onclick="Inv.nav(1)" title="الفاتورة الأقدم" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-slate-200"><i class="fa-solid fa-chevron-left"></i></button>
+        <button onclick="POS.printPreBill()" title="إعادة طباعة الفاتورة بنفس رقمها ورقم الطلب" class="px-3 gap-1.5 text-sm font-bold h-10 rounded-xl border bg-slate-800 border-slate-700 text-sky-300 flex items-center"><i class="fa-solid fa-print"></i> طباعة</button>
+        <button onclick="Inv.cancelEdit()" title="إلغاء التعديل" class="w-10 h-10 rounded-xl border bg-slate-800 border-slate-700 text-rose-300"><i class="fa-solid fa-xmark"></i></button>`;
+      $('#orderTypeTabs').innerHTML = '';
+    }
+    $('#orderMeta').innerHTML = meta;
+    this.renderStrip();
+
+    this.renderItems();
 
     { const hd = $('#hdrDisc'), ht = $('#hdrDiscTxt'); if (hd && ht) { const has = !!(c.discountAmt); ht.textContent = has ? 'تخفيض ' + (o.discount.type === 'pct' ? o.discount.value + '%' : money(c.discountAmt, false)) : 'تخفيض'; hd.classList.toggle('border-rose-500', has); hd.classList.toggle('text-rose-300', has); } }
     const line = (k, v, cls = 'text-slate-200') => `<div class="flex justify-between text-slate-400"><span>${k}</span><span class="num font-semibold ${cls}">${v}</span></div>`;
@@ -1410,7 +1415,7 @@ const POS = {
   },
   applyNote(i, fromSel) {
     const list = NotePre.list(this.barMode === 'inv' ? 'inv' : 'item'), t = list[i]; if (t == null) return;
-    { const st = S(), k = (this.barMode === 'inv' ? 'inv:' : 'item:') + t; st.noteUse = st.noteUse || {}; st.noteUse[k] = (st.noteUse[k] || 0) + 1; Store.save(); }
+    { const st = S(), k = (this.barMode === 'inv' ? 'inv:' : 'item:') + t; st.noteUse = st.noteUse || {}; st.noteUse[k] = (st.noteUse[k] || 0) + 1; /* يُحفظ مع أقرب حفظ فعلي (بيع/تعليق) حتى لا يتقطّع العرض عند كل ضغطة */ }
     if (this.barMode === 'inv') {
       const cur = this.noteTags(this.cur.note), at = cur.indexOf(t); at >= 0 ? cur.splice(at, 1) : cur.push(t);
       this.cur.note = cur.join('، '); return this.renderOrder();
@@ -1419,8 +1424,9 @@ const POS = {
     if (!tg.length) { this.armNote = this.armNote === i ? null : i; this.renderBar(); return toast(this.armNote == null ? 'أُلغي التفعيل' : 'اضغط الآن على الصنف في الفاتورة ليُضاف له: ' + t, 'info'); }
     const allHave = tg.every(x => this.noteTags(x.note).includes(t));
     tg.forEach(it => { const cur = this.noteTags(it.note), at = cur.indexOf(t); if (fromSel || !allHave) { if (at < 0) cur.push(t); } else if (at >= 0) cur.splice(at, 1); it.note = cur.join('، '); });
-    this.armNote = null; this.clearSel(); this.renderOrder();
+    this.armNote = null; this.clearSel(); this.softRefresh();
   },
+  softRefresh() { this.renderItems(); this.renderBar(); },
   // بعد تطبيق ملاحظة أو توزيع طابعة يُلغى تحديد الأصناف حتى لا تتأثر بالعملية التالية
   clearSel() { this.msel = new Set(); this.sel = null; this.autoSel = false; this.qtyFresh = true; },
   async manualNote() {
@@ -1454,8 +1460,7 @@ const POS = {
     const all = [...this.msel].map(i => this.cur.items[i]).filter(Boolean), allOn = all.every(i => i.prn === n);
     const st = S(); st.prnMemo = st.prnMemo || {};
     all.forEach(i => { if (allOn) { delete i.prn; delete st.prnMemo[i.pid]; } else { i.prn = n; st.prnMemo[i.pid] = n; } });
-    Store.save();
-    this.clearSel(); this.renderOrder();
+    this.clearSel(); this.softRefresh();
   },
   // عند الضغط على «بيع» مع أكثر من طابعة مطبخ (وخيار اختيار الطابعة مفعّل) تظهر أزرار الطابعات بدل الملاحظات
   needPrinterPick(o) {
