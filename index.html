@@ -900,7 +900,7 @@ const Shift = {
     const cash = sum(paid, o => o.pay.cash), card = sum(paid, o => o.pay.card);
     const exp = sum(DB.expenses.filter(e => e.shiftId === sh.id), e => e.amount);
     // البيع بالآجل لا يدخل الدرج؛ تحصيل الديون نقداً يدخل الدرج
-    const credit = sum(paid, o => (o.pay && +o.pay.credit) || 0), dps = (DB.debtPays || []).filter(x => x.shiftId === sh.id);
+    const credit = sum(paid, o => (o.pay && +o.pay.credit) || 0), dps = (DB.debtPays || []).filter(x => x.shiftId === sh.id && !x.voided);
     const debtCash = sum(dps.filter(x => x.method !== 'card'), x => x.amount), debtCard = sum(dps.filter(x => x.method === 'card'), x => x.amount);
     // رسوم التوصيل المقبوضة نقداً لعامل التوصيل لا تبقى في الصندوق
     const drv = sum(paid, o => deliveryToDriver(o) && o.delivery ? Math.min(o.delivery, (o.pay && o.pay.cash) || 0) : 0);
@@ -2242,7 +2242,7 @@ function reportData() {
     all, paid, sales, count: paid.length, avg: paid.length ? sales / paid.length : 0,
     discount: sum(paid, o => o.discountAmt), service: sum(paid, o => o.service), tax: sum(paid, o => o.tax), delivery: sum(paid, o => o.delivery), deliveryDriver: sum(paid, o => deliveryToDriver(o) ? o.delivery : 0), deliveryRest: sum(paid, o => deliveryToDriver(o) ? 0 : o.delivery),
     cash: sum(paid, o => o.pay.cash), card: sum(paid, o => o.pay.card), voids: all.filter(o => o.status !== 'paid'),
-    credit: sum(paid, o => (o.pay && +o.pay.credit) || 0), debtIn: sum((DB.debtPays || []).filter(x => x.date >= a && x.date <= b), x => x.amount),
+    credit: sum(paid, o => (o.pay && +o.pay.credit) || 0), debtIn: sum((DB.debtPays || []).filter(x => x.date >= a && x.date <= b && !x.voided), x => x.amount),
     expenses: sum(exps, e => e.amount), expCats: exps.reduce((m, e) => (m[e.cat || 'أخرى'] = (m[e.cat || 'أخرى'] || 0) + e.amount, m), {}),
     unpaid: sum(exps.filter(e => e.method === 'credit' && !e.settled), e => e.amount) + sum(purs.filter(x => x.method === 'credit' && !x.settled), x => x.total),
     purchases: sum(purs, x => x.total), purCount: purs.length, purMat: Object.values(purMat).sort((x, y) => y.total - x.total),
@@ -2250,7 +2250,7 @@ function reportData() {
     // صافي النقدية = المبيعات الصافية − المشتريات − المصروفات (حركة المال الفعلية في الفترة)
     // بدون متابعة المواد الخام: لا تُستعمل تكلفة الأصناف، وصافي الربح = المبيعات الصافية − المصروفات (− أي مشتريات مسجلة سابقاً)
     useMat: useMat(), cost, netSales, profit: netSales - cost, netProfit: useMat() ? netSales - cost - sum(exps, e => e.amount) : netSales - sum(purs, x => x.total) - sum(exps, e => e.amount), itemProfit: useMat() || cost > 0, noCost: (useMat() || cost > 0) ? [...noCost] : [],
-    net: round(sum(paid, o => (o.pay && +o.pay.cash) || 0) + sum((DB.debtPays || []).filter(x => x.date >= a && x.date <= b && (x.method || 'cash') === 'cash'), x => +x.amount || 0) - sum(exps.filter(e => (e.method || 'cash') === 'cash'), e => e.amount) - sum(purs.filter(x => (x.method || 'cash') === 'cash'), x => x.total) - sum(DB.expenses.filter(e => e.settled && e.settled.method === 'cash' && e.settled.date >= a && e.settled.date <= b), e => e.amount) - sum(DB.purchases.filter(x => x.settled && x.settled.method === 'cash' && x.settled.date >= a && x.settled.date <= b), x => x.total)), prod, cat, hour, byUser, byType, byDay
+    net: round(sum(paid, o => (o.pay && +o.pay.cash) || 0) + sum((DB.debtPays || []).filter(x => x.date >= a && x.date <= b && !x.voided && (x.method || 'cash') === 'cash'), x => +x.amount || 0) - sum(exps.filter(e => (e.method || 'cash') === 'cash'), e => e.amount) - sum(purs.filter(x => (x.method || 'cash') === 'cash'), x => x.total) - sum(DB.expenses.filter(e => e.settled && e.settled.method === 'cash' && e.settled.date >= a && e.settled.date <= b), e => e.amount) - sum(DB.purchases.filter(x => x.settled && x.settled.method === 'cash' && x.settled.date >= a && x.settled.date <= b), x => x.total)), prod, cat, hour, byUser, byType, byDay
   };
 }
 VIEWS.reports = (el) => {
@@ -2509,7 +2509,7 @@ const Debt = {
     const acc = (c, at) => { const k = custKey(c); if (!k) return null; let a = m.get(k); if (!a) { a = { key: k, name: '', phone: '', address: '', credit: 0, paid: 0, last: 0, invs: [], pays: [] }; m.set(k, a); }
       if (at >= a.last) { if (c.name) a.name = c.name; if (c.phone) a.phone = c.phone; if (c.address) a.address = c.address; a.last = at; } return a; };
     DB.orders.forEach(o => { const cr = o.status === 'paid' && o.pay && +o.pay.credit; if (!cr) return; const a = acc(o.customer, o.date); if (a) { a.credit += cr; a.invs.push(o); } });
-    (DB.debtPays || []).forEach(x => { const a = acc({ name: x.name, phone: x.phone }, x.date); if (a) { a.paid += +x.amount || 0; a.pays.push(x); } });
+    (DB.debtPays || []).forEach(x => { const a = acc({ name: x.name, phone: x.phone }, x.date); if (a) { if (!x.voided) a.paid += +x.amount || 0; a.pays.push(x); } });
     return [...m.values()].map(a => Object.assign(a, { credit: round(a.credit), paid: round(a.paid), balance: round(a.credit - a.paid) }));
   },
   // الرصيد السالب = للزبون رصيد لصالحه (دفع أكثر مما عليه، أو أُلغيت فاتورة آجل بعد تحصيلها)
@@ -2572,16 +2572,26 @@ const Debt = {
   },
   rows(a) {
     const ev = a.invs.map(o => ({ at: o.date, d: 'فاتورة #' + o.no, debit: +o.pay.credit, credit: 0, id: o.id }))
-      .concat(a.pays.map(x => ({ at: x.date, d: 'تحصيل ' + (x.method === 'card' ? 'بطاقة' : 'نقدي') + (x.note ? ' — ' + x.note : ''), debit: 0, credit: +x.amount })))
+      .concat(a.pays.map(x => x.voided ? ({ at: x.date, d: 'تحصيل ' + money(x.amount, false) + ' — ملغى (ألغاه ' + (x.voidBy || '') + ')', debit: 0, credit: 0, voided: true }) : ({ at: x.date, d: 'تحصيل ' + (x.method === 'card' ? 'بطاقة' : 'نقدي') + (x.note ? ' — ' + x.note : ''), debit: 0, credit: +x.amount, pid: x.id })))
       .sort((p, q) => p.at - q.at);
     let bal = 0; ev.forEach(e => { bal = round(bal + e.debit - e.credit); e.bal = bal; }); return ev;
+  },
+  // تحصيل سُجّل بالخطأ (لم يدفع الزبون فعلاً): يُلغى ويبقى ظاهراً في الكشف كـ«ملغى»، ولا يدخل في الصندوق ولا التقارير
+  async voidPay(id) {
+    const x = (DB.debtPays || []).find(v => v.id === id); if (!x || x.voided) return;
+    if (!(await Perm.ask('debts', 'إلغاء تحصيل دين'))) return;
+    const sh = Shift.current(), other = x.shiftId && (!sh || x.shiftId !== sh.id);
+    if (!(await confirmBox('إلغاء تحصيل ' + money(x.amount) + ' من ' + x.name + ' (' + fmtDT(x.date) + ' — ' + (x.userName || '') + ')؟ سيعود الدين كما كان ويُخصم المبلغ من الصندوق والتقارير.' + (other ? ' تنبيه: هذا التحصيل من وردية أخرى وسيتغيّر مجموعها.' : ''), { ok: 'إلغاء التحصيل', danger: true }))) return;
+    Object.assign(x, { voided: true, voidBy: App.user.name, voidAt: Date.now() });
+    logAct('إلغاء تحصيل دين', x.name + ' — ' + money(x.amount)); Store.saveNow();
+    Modal.closeAll && Modal.closeAll(); App.refresh(); toast('أُلغي التحصيل', 'success');
   },
   statement(key) {
     const a = this.account(key); if (!a) return;
     const ev = this.rows(a);
     const w = Modal.open(`<div class="flex justify-between items-center mb-3 text-sm"><div><b>${esc(a.name)}</b> <span class="text-slate-400 num">${esc(a.phone)}</span></div><div>الرصيد: <b class="num ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${this.balHtml(a)}</b></div></div>
       <div class="max-h-96 overflow-auto"><table class="tbl"><thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>دفع</th><th>الرصيد</th></tr></thead><tbody>
-      ${ev.map(e => `<tr ${e.id ? `class="cursor-pointer" onclick="Inv.view('${e.id}')"` : ''}><td class="num text-xs">${fmtDT(e.at)}</td><td class="text-xs">${esc(e.d)}</td><td class="num">${e.debit ? money(e.debit, false) : ''}</td><td class="num text-emerald-400">${e.credit ? money(e.credit, false) : ''}</td><td class="num font-bold">${money(e.bal, false)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-500 py-6">لا توجد حركات</td></tr>'}
+      ${ev.map(e => `<tr ${e.id ? `class="cursor-pointer" onclick="Inv.view('${e.id}')"` : ''}><td class="num text-xs">${fmtDT(e.at)}</td><td class="text-xs ${e.voided ? 'line-through text-slate-500' : ''}">${esc(e.d)}${e.pid && Perm.can('debts') ? ` <button class="chip bg-rose-500/15 border-rose-500/30 text-rose-300 mr-1" onclick="Debt.voidPay('${e.pid}')" title="تحصيل سُجّل بالخطأ (لم يدفع الزبون فعلاً)">إلغاء التحصيل</button>` : ''}</td><td class="num">${e.debit ? money(e.debit, false) : ''}</td><td class="num text-emerald-400">${e.credit ? money(e.credit, false) : ''}</td><td class="num font-bold">${money(e.bal, false)}</td></tr>`).join('') || '<tr><td colspan="5" class="text-center text-slate-500 py-6">لا توجد حركات</td></tr>'}
       </tbody></table></div>
       <div class="flex gap-2 justify-end mt-4"><button class="btn-ghost" data-pr><i class="fa-solid fa-print"></i> طباعة / تصدير</button>${Perm.can('debts') ? '<button class="btn-success" data-col><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button>' : ''}<button class="btn-ghost" data-close>إغلاق</button></div>`,
       { title: 'كشف حساب زبون', icon: 'fa-file-invoice', size: 'max-w-2xl' });
