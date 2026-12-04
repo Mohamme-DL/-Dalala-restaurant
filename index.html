@@ -3483,10 +3483,11 @@ const Printer = {
   },
   doc(body, paper) { return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><style>${this.css(paper)}</style></head><body>${body}</body></html>`; },
 
-  print(body, { kitchen = false, copies = 1, paper: pp, device = null, forceDirect = false } = {}) {
+  print(body, { kitchen = false, copies = 1, paper: pp, device = null, forceDirect = false, dialogOnly = false } = {}) {
     const s = S(), paper = pp || (s.paper === 58 ? 58 : 80); // الإيصالات وتذاكر المطبخ وتقرير الوردية حرارية دائماً
     copies = Math.max(1, Math.min(5, parseInt(copies) || 1));
     // طابعة مضبوطة على «بلا»: لا طباعة
+    if (dialogOnly) { const html0 = this.doc(body, paper); const f0 = $('#printFrame'); f0.onload = () => { f0.onload = null; try { f0.contentWindow.focus(); f0.contentWindow.print(); } catch (e) { console.error(e); } }; f0.srcdoc = html0; return; }
     const target = device !== null ? device : kitchen ? (s.kitchenPrinter || s.printerName || '') : paper === 210 ? (s.a4Printer || '') : (s.printerName || '');
     if (target === '-') { toast(kitchen ? 'لا توجد طابعة مطبخ (مضبوطة على «بلا» في الإعدادات)' : paper === 210 ? 'لا توجد طابعة A4 (مضبوطة على «بلا» في الإعدادات)' : 'لا توجد طابعة فواتير (مضبوطة على «بلا» في الإعدادات)', 'info'); return; }
     const dialog = () => {

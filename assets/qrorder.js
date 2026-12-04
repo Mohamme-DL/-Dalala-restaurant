@@ -39,7 +39,9 @@ const QrOrder = {
       <div class="flex flex-wrap items-end gap-3 mb-3">
         ${S().qrBase ? '' : `<div><label class="lbl">عنوان هذا الجهاز في الشبكة</label><select class="inp w-auto num" dir="ltr" id="qrHost" onchange="QrOrder.preview()">${hosts.length ? hosts.map(h => `<option>${esc(h)}</option>`).join('') : '<option value="">لم يُعثر على شبكة</option>'}</select></div>`}
         <div><label class="lbl">طاولة للمعاينة</label><select class="inp w-auto" id="qrTbl" onchange="QrOrder.preview()">${r.links.map(l => `<option value="${esc(l.id)}">${esc(l.name)}${l.zone ? ' — ' + esc(l.zone) : ''}</option>`).join('')}</select></div>
-        <button class="btn-primary" onclick="QrOrder.print()"><i class="fa-solid fa-print"></i> طباعة رموز كل الطاولات (${r.links.length})</button></div>
+        <button class="btn-primary" onclick="QrOrder.print()"><i class="fa-solid fa-print"></i> طباعة بطاقات A4 (${r.links.length})</button>
+        <div><label class="lbl">مقاس ملصق الباركود</label><select class="inp w-auto" id="qrLbl"><option value="40x30">40 × 30 مم</option><option value="50x30" selected>50 × 30 مم</option><option value="50x50">50 × 50 مم</option><option value="60x40">60 × 40 مم</option><option value="30x20">30 × 20 مم (صغير)</option></select></div>
+        <button class="btn-ghost border border-emerald-500/50 text-emerald-300" onclick="QrOrder.printLabels()"><i class="fa-solid fa-tag"></i> طباعة ملصقات صغيرة (طابعة باركود)</button></div>
       <div class="flex flex-wrap items-center gap-4"><div id="qrPrev" class="bg-white rounded-xl p-2 w-44 h-44 shrink-0"></div>
         <div class="min-w-0 flex-1 text-xs text-slate-400 leading-relaxed">جرّب الآن: وجّه كاميرا هاتفك (متصل بنفس الواي فاي) إلى الرمز على الشاشة.<div class="mt-2 break-all num text-slate-300" dir="ltr" id="qrUrl"></div>
         <div class="mt-2"><button class="btn-ghost text-xs" onclick="QrOrder.copy()"><i class="fa-solid fa-copy"></i> نسخ الرابط</button></div></div></div>`;
@@ -67,6 +69,19 @@ const QrOrder = {
       .qc{border:1.5px dashed #777;border-radius:4mm;padding:4mm 3mm;text-align:center;height:86mm;display:flex;flex-direction:column;align-items:center;justify-content:space-between;overflow:hidden}
       .qn{font-weight:800;font-size:15px}.qr{width:50mm;height:50mm}.qh{font-size:11px;color:#333}.qt{font-weight:900;font-size:24px;line-height:1}.qz{font-size:11px;color:#555;margin-top:-2px}</style>`;
     Printer.print(css + pages.map(p => `<div class="qg">${p.map(card).join('')}</div>`).join(''), { paper: 210 });
+  },
+
+  /* ملصق صغير لكل طاولة (طابعة ملصقات/باركود): كل ملصق صفحة بمقاسه. اختر طابعة الباركود في نافذة الطباعة وقياس الورق نفسه */
+  printLabels() {
+    if (!this._links) return; const sel = ($('#qrLbl') || {}).value || '50x30', [w, h] = sel.split('x').map(Number), wide = w > h * 1.15;
+    const qs = Math.min(h - 2, wide ? h - 2 : w - 2) - (wide ? 0 : 7);   // حجم الرمز بالمم
+    const lab = l => `<div class="ql" style="width:${w}mm;height:${h}mm">${wide ? `<div class="qlq" style="width:${qs}mm;height:${qs}mm">${this.svg(this.url(l))}</div><div class="qlt"><div class="qlh">امسح للطلب</div><div class="qln" style="font-size:${Math.max(14, h * .55)}px">${esc(l.name)}</div></div>`
+      : `<div class="qlq" style="width:${qs}mm;height:${qs}mm">${this.svg(this.url(l))}</div><div class="qln" style="font-size:${Math.max(11, h * .22)}px">طاولة ${esc(l.name)}</div>`}</div>`;
+    const css = `<style>@page{size:${w}mm ${h}mm;margin:0}html,body{margin:0;padding:0}.page{padding:0!important;margin:0!important;width:auto!important}
+      .ql{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:1.5mm;padding:1mm;page-break-after:always;overflow:hidden;${wide ? '' : 'flex-direction:column;'}font-family:inherit;color:#000}
+      .ql:last-child{page-break-after:auto}.qlq{flex:none}.qlt{text-align:center;line-height:1.1}.qlh{font-size:9px}.qln{font-weight:900;text-align:center;line-height:1}</style>`;
+    Printer.print(css + this._links.links.map(lab).join(''), { paper: 210, dialogOnly: true });
+    toast('اختر طابعة الباركود في نافذة الطباعة، واجعل مقاس الورق ' + w + '×' + h + ' مم وبلا هوامش', 'info');
   },
 
   /* ---------- الجرس والقائمة ---------- */

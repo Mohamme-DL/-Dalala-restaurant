@@ -67,6 +67,8 @@ with sync_playwright() as p:
     check('SVG QR صالح', svg.startswith('<svg') and 'M' in svg and len(svg) > 800)
     pg.evaluate("()=>{window.__p=null;Printer.print=(h,o)=>{window.__p=h};QrOrder._links={port:47630,hosts:['192.168.1.10'],links:DB.tables.slice(0,7).map(t=>({id:t.id,name:t.name,zone:t.zone,token:t.id+'.aaaaaaaaaa'}))};QrOrder.print()}")
     h = pg.evaluate("()=>window.__p"); check('طباعة 7 طاولات = صفحتان و7 بطاقات', h.count('class="qg"') == 2 and h.count('class="qc"') == 7, (h.count('class="qg"'), h.count('class="qc"')))
+    pg.evaluate("()=>{window.__p=null;Printer.print=(h,o)=>{window.__p=h;window.__o=o};QrOrder.fill=()=>{};document.body.insertAdjacentHTML('beforeend','<select id=qrLbl><option value=40x30>x</option></select>');QrOrder.printLabels()}")
+    h = pg.evaluate("()=>window.__p"); check('ملصقات 40×30: 7 ملصقات و@page بمقاسها', h.count('<div class="ql" style="width:40mm;height:30mm">') == 7 and '@page{size:40mm 30mm' in h and pg.evaluate("()=>window.__o.dialogOnly"), h[:300] if h else h)
     # محرر الصنف
     pg.evaluate("()=>{App.go('products')}"); pg.wait_for_timeout(300)
     pid = prod['id']; pg.evaluate(f"()=>Prod.edit('{pid}')"); pg.wait_for_timeout(200)
