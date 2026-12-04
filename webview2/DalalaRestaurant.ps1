@@ -472,7 +472,7 @@ function global:Start-WebApp {
     $props = [Microsoft.Web.WebView2.WinForms.CoreWebView2CreationProperties]::new()
     $props.UserDataFolder = Join-Path $global:DataDir 'webview2-data'
     # الواجهة محلية فقط: نمنع تمرير الاتصال عبر أي وكيل (Proxy/VPN) لأنه قد يعيد تعيين الاتصال
-    $props.AdditionalBrowserArguments = '--no-proxy-server --allow-running-insecure-content --disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults'
+    $props.AdditionalBrowserArguments = '--lang=en-US --no-proxy-server --allow-running-insecure-content --disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults'
     $wv.CreationProperties = $props
     $form.Controls.Add($wv); $global:WebView = $wv
     $shim = Get-PageShim $net
