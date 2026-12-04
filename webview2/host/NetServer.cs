@@ -409,7 +409,7 @@ namespace DalalaRestaurant
             foreach (var t in tabs) { var td = J.D(t); if (td != null && J.Str(J.Get(td, "id")) == tid) { table = td; return true; } }
             return false;
         }
-        bool QrOn() { var st = J.D(J.Get(data, "settings")); return st != null && J.Truthy(J.Get(st, "qrOn")); }
+        bool QrOn() { var st = J.D(J.Get(data, "settings")); if (st == null) return false; var v = J.Get(st, "qrOn"); return !(v is bool && !(bool)v); }   // مفعّل افتراضياً: المفتاح قد لا يصل الخادم ما لم يغيّره الكاشير
         static string Clean(string s, int max)
         {
             if (s == null) return ""; var sb = new StringBuilder();

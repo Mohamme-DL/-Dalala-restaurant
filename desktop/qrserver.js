@@ -17,7 +17,7 @@ function createQr({ getData, apply, key, port, qrRoot = '', opts = {} }) {
   const sig = tid => crypto.createHmac('sha256', 'qr|' + key).update(tid).digest('hex').slice(0, 10);
   const token = tid => tid + '.' + sig(tid);
   const D = () => getData() || null;
-  const qrOn = () => { const d = D(); return !!(d && d.settings && d.settings.qrOn); };
+  const qrOn = () => { const d = D(); return !!(d && d.settings && d.settings.qrOn !== false); };   // مفعّل افتراضياً: المفتاح قد لا يصل الخادم ما لم يغيّره الكاشير
   function tableOf(tok) {
     const d = D(); tok = str(tok); if (!d || !tok || tok.length > 80) return null;
     const dot = tok.lastIndexOf('.'); if (dot <= 0) return null;

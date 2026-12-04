@@ -30,6 +30,10 @@ try:
         links = api('/api/qrlinks'); check('qrlinks: روابط + عناوين', links['ok'] and len(links['links']) > 0 and 'hosts' in links, links.get('error'))
         L = links['links'][0]; tok = L['token']
         # تفعيل QR وتحديد وصف/إخفاء من الكاشير
+        urllib.request.urlopen(urllib.request.Request(BASE + '/api/apply', data=json.dumps({'ops': [{'obj': 'settings', 'unset': ['qrOn']}]}).encode(), headers={'x-dalala-key': KEY, 'content-type': 'application/json'}), timeout=10).read()
+        snap0 = api('/api/snapshot')['data']['settings']
+        m0 = api('/m/api/menu?t=' + tok, False)
+        check('qrOn لم يصل الخادم بعد ← المنيو مفعّل افتراضياً (هذا ما حدث في جهازك)', 'qrOn' not in snap0 and m0['enabled'] is True, (snap0.get('qrOn'), m0.get('enabled')))
         cp.evaluate("()=>{S().qrOn=true;Store.save()}"); cp.wait_for_timeout(600)
         prods = cp.evaluate("()=>DB.products.map(p=>({id:p.id,name:p.name,price:p.price,kitchen:p.kitchen}))")
         hid = prods[-1]['id']; cp.evaluate(f"()=>{{const p=DB.products.find(x=>x.id==='{hid}');p.qrHide=true;p.desc='وصف من الكاشير';Store.save()}}"); cp.wait_for_timeout(600)
