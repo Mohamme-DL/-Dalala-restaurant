@@ -65,7 +65,7 @@ async function startServer() {
   if (!NET.key) { NET.key = net.newKey(); fs.writeFileSync(netFile(), JSON.stringify(NET, null, 1)); }
   let rules = {}; try { rules = require('./netrules'); } catch (e) { /* no product rules */ }
   ensureFirewall(NET.port);
-  server = net.createServer({ rules, port: NET.port, key: NET.key, dir: path.join(app.getPath('userData'), 'shared'), webRoot: path.join(__dirname, 'web', 'waiter'), onEvent: (k, m) => { if (k === 'error') serverError = m; } });
+  server = net.createServer({ rules, port: NET.port, key: NET.key, dir: path.join(app.getPath('userData'), 'shared'), webRoot: path.join(__dirname, 'web', 'waiter'), qrRoot: path.join(__dirname, 'web', 'qr'), onEvent: (k, m) => { if (k === 'error') serverError = m; } });
   try { await server.listen(); } catch (e) { serverError = e.message; dialog.showErrorBox(PRODUCT.nameAr, `تعذر تشغيل خادم الشبكة على المنفذ ${NET.port}.\n${e.message}`); server = null; }
 }
 function ping(host, port, key) {

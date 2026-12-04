@@ -18,7 +18,7 @@ const NUMBERED = { number: true, code: true };
 const AUTO_CODE = /^([A-Za-z]+-)(\d+)$/;
 const LOG_MAX = 5000;
 
-function createServer({ port, key, dir, onEvent = () => {}, rules = {}, webRoot = '' }) {
+function createServer({ port, key, dir, onEvent = () => {}, rules = {}, webRoot = '', qrRoot = '', qrOpts = {} }) {
   const legacy = path.join(dir, 'shared-db.json'); // databases written by versions before the SQLite engine
   const file = path.join(dir, 'dalala.db');
   const backups = path.join(dir, 'backups');
@@ -143,15 +143,19 @@ function createServer({ port, key, dir, onEvent = () => {}, rules = {}, webRoot 
       return res.end(req.method === 'HEAD' ? undefined : fs.readFileSync(f));
     } catch (e) { return txt(404, 'not found'); }
   }
+  let qr = null; try { qr = require('./qrserver').createQr({ getData: () => state.data, apply: (ops, cid) => apply(ops, cid), key, port, qrRoot, opts: qrOpts }); } catch (e) { onEvent('error', 'qr: ' + e.message); }
   const server = http.createServer((req, res) => {
     const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, x-dalala-key, x-dalala-client', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
     if (req.method === 'OPTIONS') return send(204, {});
     const url = new URL(req.url, 'http://x');
     // waiter web app (phones / tablets) served at /w/ without the key; the data API below still needs it
     if ((req.method === 'GET' || req.method === 'HEAD') && (url.pathname === '/w' || url.pathname.startsWith('/w/'))) return serveWaiter(req, res, url.pathname);
+    // طلب الزبائن بـ QR: صفحة عامة تحت /m/ بلا مفتاح (الرمز الموقّع لكل طاولة هو الذي يحدد الطاولة)
+    if (qr && qr.handle(req, res, url)) return undefined;
     const okKey = (() => { const k = String(req.headers['x-dalala-key'] || ''); return k.length === key.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(key)); })();
     if (url.pathname === '/api/ping') return send(200, { ok: true, app: 'dalala', version: state.version, keyOk: okKey });
     if (!okKey) return send(401, { error: 'key' });
+    if (qr && req.method === 'GET' && url.pathname === '/api/qrlinks') return send(200, qr.links());
     const cid = String(req.headers['x-dalala-client'] || '');
     if (cid) clients.set(cid, { ...(clients.get(cid) || {}), lastSeen: Date.now(), ip: req.socket.remoteAddress, name: url.searchParams.get('name') || (clients.get(cid) || {}).name || '' });
     if (req.method === 'GET' && url.pathname === '/api/snapshot') return send(200, { version: state.version, data: state.data });

@@ -19,7 +19,7 @@ tok = lambda t: t + '.' + hmac.new(('qr|' + KEY).encode(), t.encode(), hashlib.s
 from PIL import Image; import io
 im = Image.new('RGB', (240, 240), (200, 120, 60)); b = io.BytesIO(); im.save(b, 'JPEG'); IMG = 'data:image/jpeg;base64,' + base64.b64encode(b.getvalue()).decode()
 tmp = tempfile.mkdtemp()
-srv = subprocess.Popen(['mono', '/tmp/rcore/QrRun.exe', str(PORT), KEY, tmp, os.path.join(ROOT, 'qr'), '200', '50'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+srv = subprocess.Popen((os.environ.get('QR_CMD') or 'mono /tmp/rcore/QrRun.exe').split() + [str(PORT), KEY, tmp, os.path.join(ROOT, 'qr'), '200', '50'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 try:
     for _ in range(50):
         try: urllib.request.urlopen(BASE + '/api/ping', timeout=1); break

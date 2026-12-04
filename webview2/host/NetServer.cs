@@ -327,7 +327,7 @@ namespace DalalaRestaurant
             if ((req.Method == "GET" || req.Method == "HEAD") && (req.Path == "/w" || req.Path.StartsWith("/w/"))) { ServeWaiter(req, res); return; }
             if (req.Path == "/m" || req.Path.StartsWith("/m/")) { try { HandleQr(req, res); } catch (Exception e) { onEvent("error", "qr: " + e.Message); QrJson(res, 500, new Dict { { "ok", false }, { "error", "server" } }); } return; }
             var okKey = KeyOk(req.Header("x-dalala-key"));
-            if (okKey && req.Method == "GET" && req.Path == "/api/qrlinks") { lock (sync) QrJson(res, 200, QrLinks()); return; }
+            if (okKey && req.Method == "GET" && req.Path == "/api/qrlinks") { lock (sync) Send(res, 200, QrLinks()); return; }
             if (req.Path == "/api/ping") { Send(res, 200, new Dict { { "ok", true }, { "app", "dalala" }, { "version", version }, { "keyOk", okKey } }); return; }
             if (!okKey) { Send(res, 401, new Dict { { "error", "key" } }); return; }
             var cid = req.Header("x-dalala-client");

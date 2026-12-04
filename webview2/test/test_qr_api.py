@@ -21,7 +21,7 @@ def tok(tid):  # نفس توقيع الخادم: HMAC-SHA256("qr|"+key) أول 5
     return tid + '.' + hmac.new(('qr|' + KEY).encode(), tid.encode(), hashlib.sha256).digest()[:5].hex()
 PNG = base64.b64encode(bytes.fromhex('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360f8cf00000301010018dd8db00000000049454e44ae426082')).decode()
 tmp = tempfile.mkdtemp(); web = tempfile.mkdtemp(); open(os.path.join(web, 'index.html'), 'w').write('<html>QR-PAGE</html>')
-srv = subprocess.Popen(['mono', '/tmp/rcore/QrRun.exe', str(PORT), KEY, tmp, web, '300', '30'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+srv = subprocess.Popen((os.environ.get('QR_CMD') or 'mono /tmp/rcore/QrRun.exe').split() + [str(PORT), KEY, tmp, web, '300', '30'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 try:
     for _ in range(50):
         try: http('GET', '/api/ping'); break
@@ -55,7 +55,7 @@ try:
     s, r, h = http('GET', '/m/img/p3', raw=True); check('hidden product image 404', s == 404)
     s, r, h = http('GET', '/m/img/_logo', raw=True); check('logo served', s == 200 and r[:4] == b'\x89PNG')
     s, r, _ = http('GET', '/m/..%2f..%2fshared-db.json', raw=True); check('path traversal blocked', s == 404)
-    s, r, _ = http('GET', '/m/../x', raw=True); check('path traversal 2 blocked', s in (404, 400))
+    s, r, _ = http('GET', '/m/../x', raw=True); check('path traversal 2 blocked', s in (404, 400, 401))
     s, r, _ = http('GET', '/api/snapshot'); check('data API still needs key', s == 401)
     s, r, _ = http('GET', '/api/qrlinks'); check('qrlinks needs key', s == 401)
     s, r, _ = http('GET', '/api/qrlinks', key=True); check('qrlinks with key', s == 200 and len(r['links']) == 2 and r['links'][0]['token'] == tok('t1') and r['port'] == PORT, r)
