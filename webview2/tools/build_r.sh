@@ -16,6 +16,8 @@ for k in full demo; do
   sed -i "s/const APP_VERSION = '[0-9.]*'/const APP_VERSION = '$VER'/" "$REPO/index.html"
   [ -n "$CORE" ] && cp "$CORE" "$W/$k/DalalaCore.dll"   # optional: freshly compiled server DLL
   grep -q QrRoot "$W/$k/DalalaRestaurant.ps1" || sed -i "s|^\( *\)try { \$global:NetSrv.WebRoot = (Join-Path \$web .waiter.) } catch {}|&\n\1try { \$global:NetSrv.QrRoot = (Join-Path \$web 'qr') } catch {}|" "$W/$k/DalalaRestaurant.ps1"
+  if [ $k = demo ]; then python3 "$REPO/webview2/tools/patch_demo_days.py" "$W/demo/DalalaLicense.dll" "$W/demo/DalalaLicense.dll" ${DEMO_DAYS:-7} || exit 1; fi   # مدة الديمو (افتراضياً 7 أيام)
+  sed -i "s/(14 يوماً)/(7 أيام)/" "$W/$k/DalalaRestaurant.ps1"
   cp "$REPO/index.html" "$W/$k/web/index.html"; cp "$REPO/assets/sync.js" "$REPO/assets/qrcode.js" "$REPO/assets/qrorder.js" "$W/$k/web/assets/"; mkdir -p "$W/$k/web/qr"; cp "$REPO/qr/index.html" "$W/$k/web/qr/index.html"
   python3 "$REPO/webview2/tools/make_manifest_r.py" "$W/$k" "$KEY"
 done

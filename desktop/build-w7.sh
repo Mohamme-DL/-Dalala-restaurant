@@ -2,6 +2,7 @@
 # Windows 7 edition (Electron 22.3.27 = last Electron that runs on Windows 7 SP1), built on Linux without Wine.
 # Output: dist/Dalala-Restaurant-Setup-<version>-Win7-x64.exe and -Win7-ia32.exe (32-bit Windows 7)
 # usage: sh build-w7.sh 1.2.9      (run in a copy of this folder: it changes package.json)
+#        DEMO=7 sh build-w7.sh 1.2.9   -> demo edition with a 7-day trial (DEMO = trial days)
 set -e
 V=${1:?version}
 node -e "const f='package.json',p=require('./'+f);p.version='$V';p.devDependencies.electron='22.3.27';p.dependencies['better-sqlite3']='9.6.0';p.build.electronVersion='22.3.27';p.build.electronLanguages=['ar','en-US'];p.build.win.target=[{target:'dir',arch:['x64','ia32']}];require('fs').writeFileSync(f,JSON.stringify(p,null,2))"
