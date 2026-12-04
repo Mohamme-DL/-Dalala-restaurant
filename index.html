@@ -54,6 +54,7 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
 [data-theme=light] #kbd .kk.num,[data-theme=light] #kbd .kk.back{background:#f1f5f9}
 [data-theme=light] #kbd .kk.ent,[data-theme=light] #kbd .kk.on{background:rgb(var(--ac-500));color:#fff}
 #kbdBtn.kbd-btn-on{background:rgb(var(--ac-500));color:#fff;border-color:rgb(var(--ac-500))}
+@keyframes qrring{0%,100%{transform:rotate(0)}20%{transform:rotate(-14deg)}40%{transform:rotate(12deg)}60%{transform:rotate(-8deg)}}.qr-ring i{animation:qrring 1s infinite;transform-origin:50% 0}
 </style>
 <script>/* أرقام لاتينية: حقول الأرقام والتواريخ والوقت بلغة en-US حتى لا تظهر بالأرقام العربية الهندية */(function(){var Q='input[type=number],input[type=date],input[type=time],input[type=month],input[type=datetime-local]';function fix(r){try{(r.querySelectorAll?r.querySelectorAll(Q):[]).forEach(function(e){if(e.lang!=='en-US')e.lang='en-US'});if(r.matches&&r.matches(Q)&&r.lang!=='en-US')r.lang='en-US'}catch(e){}}function go(){fix(document);new MutationObserver(function(m){m.forEach(function(x){x.addedNodes.forEach(function(n){if(n.nodeType===1)fix(n)})})}).observe(document.documentElement,{childList:true,subtree:true})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',go);else go()})();</script>
 </head>
@@ -103,6 +104,7 @@ body.kbd-top #kbd{top:0;bottom:auto;border-top:0;border-bottom:1px solid #334155
       <button id="hdrHold" onclick="POS.hold()" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-amber-500/20 text-amber-400 border-amber-500/30">F4</span>حفظ/مطبخ</button>
       <button id="hdrDisc" onclick="POS.discount()" title="تخفيض على الفاتورة (F7)" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-rose-500/20 text-rose-400 border-rose-500/30">F7</span><span id="hdrDiscTxt">تخفيض</span></button>
       <button id="hdrEdit" onclick="POS.pickInvoice()" title="تعديل فاتورة سابقة من ورديتك الحالية" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><i class="fa-solid fa-pen-to-square text-amber-400"></i>تعديل فاتورة</button>
+      <button id="qrBell" onclick="QrOrder.open()" title="طلبات الزبائن (QR)" class="hidden relative btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><i class="fa-solid fa-bell text-emerald-400"></i><span class="hidden sm:inline">طلبات QR</span><span id="qrBellN" class="hidden num bg-rose-500 text-white rounded-full px-1.5 text-[10px] font-bold">0</span></button>
       <button id="hdrTables" onclick="App.go('tables')" class="btn-active flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-700 text-xs font-medium whitespace-nowrap"><span class="kbd bg-indigo-500/20 text-indigo-400 border-indigo-500/30">F5</span>الطاولات <span id="openBadge" class="chip bg-amber-500/20 text-amber-300 border-amber-500/30 hidden"></span></button>
     </div>
     <div class="flex items-center gap-2 shrink-0">
@@ -264,7 +266,7 @@ function defaultData() {
     settings: {
       name: 'مطعم وكافيه دلالة', address: 'طرابلس - ليبيا', phone: '09xxxxxxxx', logo: '',
       currency: 'د.ل', decimals: 2, taxRate: 0, serviceRate: 0, serviceDineOnly: true, deliveryFee: 5, deliveryFeeTo: 'driver',
-      footer: 'شكراً لزيارتكم .. نتمنى رؤيتكم مجدداً', paper: 80, autoPrint: true, kitchenPrint: true,
+      footer: 'شكراً لزيارتكم .. نتمنى رؤيتكم مجدداً', paper: 80, autoPrint: true, kitchenPrint: true, qrOn: true, qrNoCalls: false, qrAuto: false, qrWelcome: '', qrBase: '',
       kitchenCopies: 1, receiptCopies: 1, silentPrint: true, printerName: '', a4Printer: '', kitchenPrinter: '', kitchenAsk: false, kitchenPrinter2: '', kitchenPrinter3: '', kitchenPrinter4: '', kitchenLabel1: '', kitchenLabel2: '', kitchenLabel3: '', kitchenLabel4: '',
       mode: 'restaurant', modeChosen: false, quickPopup: false,
       requireShift: true, nextInvoice: 1, dailyNo: { day: '', n: 0 }, showImages: true, sound: true,
@@ -277,7 +279,7 @@ function defaultData() {
     categories: cats, products, tables,
     open: [],      // open / held orders
     orders: [],    // closed invoices
-    shifts: [], expenses: [], tickets: [], log: []
+    shifts: [], expenses: [], tickets: [], log: [], qrOrders: []
   };
 }
 
@@ -2408,6 +2410,8 @@ Object.assign(Prod, {
       <div class="grid grid-cols-2 gap-3 mt-3">
         <label class="flex items-center justify-between gap-2 card p-2.5 text-sm"><span>تتبّع المخزون</span><label class="switch"><input type="checkbox" ${p.trackStock ? 'checked' : ''} data-track><span></span></label></label>
         <div><input class="inp num" type="number" step="any" value="${p.stock}" data-stock placeholder="الكمية الحالية"></div>
+        <div class="col-span-2"><label class="lbl">وصف الصنف (يظهر للزبون في منيو QR)</label><textarea class="inp" rows="2" maxlength="200" data-desc placeholder="مثال: لحم بقري مشوي مع جبن وصلصة خاصة">${esc(p.desc || '')}</textarea></div>
+        <label class="flex items-center justify-between gap-2 card p-2.5 text-sm col-span-2"><span>إخفاء من منيو الزبائن (QR)</span><label class="switch"><input type="checkbox" ${p.qrHide ? 'checked' : ''} data-qrhide><span></span></label></label>
         <label class="flex items-center justify-between gap-2 card p-2.5 text-sm col-span-2"><span>يُرسل إلى المطبخ (يطبع في تذكرة المطبخ)</span><label class="switch"><input type="checkbox" ${p.kitchen !== false ? 'checked' : ''} data-kitchen><span></span></label></label>
       </div>
       <div class="mt-3 card p-3" ${useMat() ? '' : 'style="display:none"'}><div class="flex items-center justify-between mb-1"><span class="lbl !mb-0"><i class="fa-solid fa-flask text-teal-400"></i> الوصفة (المواد الخام لكل حصة)</span><button type="button" class="btn-ghost text-xs py-1" data-addrec><i class="fa-solid fa-plus"></i> مادة</button></div>
@@ -2448,7 +2452,7 @@ Object.assign(Prod, {
       if (isNaN(price) || price < 0) return toast('أدخل سعراً صحيحاً', 'error');
       if (code && DB.products.some(x => x.code === code && x.id !== id)) return toast('الكود مستخدم لصنف آخر', 'error');
       const rec = recipe.filter(r => r.mid && r.qty > 0);
-      const data = { recipe: rec, name, code, price, cost: rec.length ? 0 : (parseFloat($('[data-cost]', w).value) || 0), catId: $('[data-cat]', w).value, icon, color, image, trackStock: $('[data-track]', w).checked, stock: parseFloat($('[data-stock]', w).value) || 0, kitchen: $('[data-kitchen]', w).checked };
+      const data = { desc: ($('[data-desc]', w).value || '').trim().slice(0, 200), qrHide: $('[data-qrhide]', w).checked, recipe: rec, name, code, price, cost: rec.length ? 0 : (parseFloat($('[data-cost]', w).value) || 0), catId: $('[data-cat]', w).value, icon, color, image, trackStock: $('[data-track]', w).checked, stock: parseFloat($('[data-stock]', w).value) || 0, kitchen: $('[data-kitchen]', w).checked };
       if (id) { if (p.price !== price) logAct('تغيير سعر صنف', `${name}: ${p.price} → ${price}`); Object.assign(p, data); }
       else DB.products.push(Object.assign({ id: uid(), active: true }, data));
       Store.save(); Modal.close(); App.refresh(); toast('تم الحفظ', 'success');
@@ -2821,6 +2825,7 @@ VIEWS.settings = (el) => {
       <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('sale')"><div class="text-3xl mb-2 text-orange-400"><i class="fa-solid fa-comment-dots"></i></div><div class="font-bold text-sm">شاشة البيع</div></button>
       <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('shifts')"><div class="text-3xl mb-2 text-amber-400"><i class="fa-solid fa-clock"></i></div><div class="font-bold text-sm">الورديات والأرقام</div></button>
       <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('tables')"><div class="text-3xl mb-2 text-rose-400"><i class="fa-solid fa-chair"></i></div><div class="font-bold text-sm">الطاولات والمخزون</div></button>
+      <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition ${isQuick() ? 'hidden' : ''}" onclick="Cfg.tab('qr')"><div class="text-3xl mb-2 text-emerald-400"><i class="fa-solid fa-qrcode"></i></div><div class="font-bold text-sm">طلب الزبائن بـ QR</div></button>
       <button class="press setbtn rounded-2xl border border-slate-700/70 bg-slate-900/70 p-5 text-center hover:border-sky-500 transition" onclick="Cfg.tab('data')"><div class="text-3xl mb-2 text-teal-400"><i class="fa-solid fa-database"></i></div><div class="font-bold text-sm">البيانات والنسخ الاحتياطي</div></button>
     </div>
     <div id="setTop" class="${Cfg._tab ? 'hidden' : ''}">
@@ -2903,6 +2908,7 @@ VIEWS.settings = (el) => {
       ${inp('lowStockAlert', 'تنبيه انخفاض المخزون عند', 'number')}
     </div>
     </div>
+    <div data-setpane="qr" class="setpane ${Cfg._tab === 'qr' ? '' : 'hidden'}">${typeof QrOrder !== 'undefined' ? QrOrder.panel() : ''}</div>
     <div data-setpane="data" class="setpane ${Cfg._tab === 'data' ? '' : 'hidden'}">
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-database text-teal-400"></i> البيانات والنسخ الاحتياطي</h3>
       ${Backup.available() ? `${sw('autoBackup', 'نسخ احتياطي تلقائي يومي', 'نسخة كل يوم تُحدَّث كل 20 دقيقة، ويُحتفظ بآخر 30 يوماً')}
@@ -3677,6 +3683,8 @@ const Printer = {
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <script src="assets/sync.js"></script>
+<script src="assets/qrcode.js"></script>
+<script src="assets/qrorder.js"></script>
 <script>
 /* نسخة تجريبية: شارة صغيرة بالأيام المتبقية + زر التفعيل */
 (function () {

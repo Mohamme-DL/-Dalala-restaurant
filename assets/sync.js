@@ -32,6 +32,8 @@ const INC_FIELDS = { products: ['stock'] }; // counters sent as +/- so simultane
     } finally { clearTimeout(tm); }
   }
 
+  window.NetReq = req;
+
   /* every record needs an id to be synced (old log lines had none) */
   let FILL = null;
   function normalize(d) {

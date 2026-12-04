@@ -13,7 +13,7 @@ for k in full demo; do
   7z x -y -o"$W/$k" "$SRC" >/dev/null
   rm -rf "$W/$k/\$PLUGINSDIR" "$W/$k/uninstall.exe"
   sed -i "s/const APP_VERSION = '[0-9.]*'/const APP_VERSION = '$VER'/" "$REPO/index.html"
-  cp "$REPO/index.html" "$W/$k/web/index.html"; cp "$REPO/assets/sync.js" "$W/$k/web/assets/sync.js"
+  cp "$REPO/index.html" "$W/$k/web/index.html"; cp "$REPO/assets/sync.js" "$REPO/assets/qrcode.js" "$REPO/assets/qrorder.js" "$W/$k/web/assets/"; mkdir -p "$W/$k/web/qr"; cp "$REPO/qr/index.html" "$W/$k/web/qr/index.html"
   python3 "$REPO/webview2/tools/make_manifest_r.py" "$W/$k" "$KEY"
 done
 cd "$REPO/webview2/nsis"

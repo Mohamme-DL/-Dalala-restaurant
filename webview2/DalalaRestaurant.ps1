@@ -158,6 +158,7 @@ function global:Start-Servers($Net) {
         Ensure-Firewall ([int]$Net.port)
         $global:NetSrv = [DalalaRestaurant.NetServer]::new([int]$Net.port, [string]$Net.key, $dir, $null)
         try { $global:NetSrv.WebRoot = (Join-Path $web 'waiter') } catch {}
+        try { $global:NetSrv.QrRoot = (Join-Path $web 'qr') } catch {}
         try { $global:NetSrv.Listen(); Write-AppError 'net server' ('listening on port ' + $Net.port) } catch {
             Write-AppError 'net server FAILED' ($_ | Out-String)
             $global:NetErr = $_.Exception.Message

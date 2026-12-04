@@ -325,7 +325,9 @@ namespace DalalaRestaurant
         {
             if (req.Method == "OPTIONS") { Send(res, 204, null); return; }
             if ((req.Method == "GET" || req.Method == "HEAD") && (req.Path == "/w" || req.Path.StartsWith("/w/"))) { ServeWaiter(req, res); return; }
+            if (req.Path == "/m" || req.Path.StartsWith("/m/")) { try { HandleQr(req, res); } catch (Exception e) { onEvent("error", "qr: " + e.Message); QrJson(res, 500, new Dict { { "ok", false }, { "error", "server" } }); } return; }
             var okKey = KeyOk(req.Header("x-dalala-key"));
+            if (okKey && req.Method == "GET" && req.Path == "/api/qrlinks") { lock (sync) QrJson(res, 200, QrLinks()); return; }
             if (req.Path == "/api/ping") { Send(res, 200, new Dict { { "ok", true }, { "app", "dalala" }, { "version", version }, { "keyOk", okKey } }); return; }
             if (!okKey) { Send(res, 401, new Dict { { "error", "key" } }); return; }
             var cid = req.Header("x-dalala-client");
@@ -379,6 +381,232 @@ namespace DalalaRestaurant
             }
             catch { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("not found"), null); }
         }
+
+        /* ================= منيو الزبائن بالـ QR (يعمل داخل الشبكة المحلية، بلا مفتاح الربط) =================
+           - كل طاولة لها رابط خاص: /m/?t=<رقم الطاولة>.<توقيع>  — التوقيع HMAC من مفتاح الربط فلا يمكن تزوير طاولة أخرى
+           - الزبون يرى الأصناف المنشورة فقط ولا يصل إلى بقية البيانات (فواتير، تكاليف، مستخدمون…)
+           - الأسعار تُحسب هنا من قاعدة البيانات، وما يرسله الهاتف من أسعار يُهمَل
+           - الطلب يُحفظ في مجموعة qrOrders بحالة «new» وينتظر قبول الكاشير */
+        public string QrRoot = ""; public int QrGapMs = 6000, QrMaxPerIp = 8, QrMaxPendingTable = 5;
+        readonly Dictionary<string, List<double>> qrIpHits = new Dictionary<string, List<double>>();
+        readonly Dictionary<string, double> qrCallAt = new Dictionary<string, double>();
+        static readonly Dictionary<string, string> QrNoCache = new Dictionary<string, string> { { "Cache-Control", "no-store" } };
+        static void QrJson(HttpRes res, int code, object obj) { res.Send(code, "application/json; charset=utf-8", code == 204 ? new byte[0] : Encoding.UTF8.GetBytes(J.S(obj)), QrNoCache); }
+
+        string QrSig(string tid)
+        {
+            using (var h = new HMACSHA256(Encoding.UTF8.GetBytes("qr|" + key)))
+            { var b = h.ComputeHash(Encoding.UTF8.GetBytes(tid)); return string.Concat(b.Take(5).Select(x => x.ToString("x2"))); }
+        }
+        public string QrToken(string tid) { return tid + "." + QrSig(tid); }
+        bool QrTable(string token, out Dict table)
+        {
+            table = null; if (string.IsNullOrEmpty(token) || token.Length > 80) return false;
+            int dot = token.LastIndexOf('.'); if (dot <= 0) return false;
+            var tid = token.Substring(0, dot); var sig = token.Substring(dot + 1); var want = QrSig(tid);
+            if (sig.Length != want.Length) return false; int d = 0; for (int i = 0; i < sig.Length; i++) d |= sig[i] ^ want[i]; if (d != 0) return false;
+            var tabs = J.L(J.Get(data, "tables")); if (tabs == null) return false;
+            foreach (var t in tabs) { var td = J.D(t); if (td != null && J.Str(J.Get(td, "id")) == tid) { table = td; return true; } }
+            return false;
+        }
+        bool QrOn() { var st = J.D(J.Get(data, "settings")); return st != null && J.Truthy(J.Get(st, "qrOn")); }
+        static string Clean(string s, int max)
+        {
+            if (s == null) return ""; var sb = new StringBuilder();
+            foreach (var ch in s) { if (ch == '\n' || ch == '\r' || ch == '\t') sb.Append(' '); else if (!char.IsControl(ch) && ch != '<' && ch != '>') sb.Append(ch); }
+            var r = sb.ToString().Trim(); return r.Length > max ? r.Substring(0, max) : r;
+        }
+        bool QrRate(string ip, out string why)
+        {
+            why = ""; var now = Rules_Now();
+            lock (qrIpHits)
+            {
+                List<double> l; if (!qrIpHits.TryGetValue(ip, out l)) qrIpHits[ip] = l = new List<double>();
+                l.RemoveAll(t => now - t > 10 * 60000);
+                if (l.Count > 0 && now - l[l.Count - 1] < QrGapMs) { why = "انتظر لحظات قبل إرسال طلب آخر"; return false; }
+                if (l.Count >= QrMaxPerIp) { why = "عدد الطلبات كبير خلال وقت قصير، ناد النادل من فضلك"; return false; }
+                l.Add(now);
+                if (qrIpHits.Count > 2000) { var old = qrIpHits.Where(kv => kv.Value.Count == 0 || now - kv.Value[kv.Value.Count - 1] > 3600000).Select(kv => kv.Key).ToList(); foreach (var k in old) qrIpHits.Remove(k); }
+            }
+            return true;
+        }
+        static bool Visible(Dict p) { return p != null && !(J.Get(p, "active") is bool && !(bool)J.Get(p, "active")) && !J.Truthy(J.Get(p, "qrHide")) && J.Str(J.Get(p, "name")).Length > 0; }
+        static bool Avail(Dict p) { return !(J.Truthy(J.Get(p, "trackStock")) && J.Num(J.Get(p, "stock")) <= 0); }
+
+        void HandleQr(HttpReq req, HttpRes res)
+        {
+            var path = req.Path;
+            if (path == "/m") { res.Send(302, "text/plain", new byte[0], new Dictionary<string, string> { { "Location", "/m/" + (req.Query.ContainsKey("t") ? "?t=" + Uri.EscapeDataString(req.Q("t")) : "") } }); return; }
+            if (req.Method == "OPTIONS") { QrJson(res, 204, null); return; }
+            if (path == "/m/api/menu" && req.Method == "GET") { QrMenu(req, res); return; }
+            if (path == "/m/api/order" && req.Method == "POST") { QrOrder(req, res); return; }
+            if (path == "/m/api/call" && req.Method == "POST") { QrCall(req, res); return; }
+            if (path == "/m/api/status" && req.Method == "GET") { QrStatus(req, res); return; }
+            if (path.StartsWith("/m/img/") && req.Method == "GET") { QrImage(req, res); return; }
+            if (req.Method == "GET" || req.Method == "HEAD") { QrStatic(req, res); return; }
+            QrJson(res, 404, new Dict { { "ok", false }, { "error", "not found" } });
+        }
+
+        void QrStatic(HttpReq req, HttpRes res)
+        {
+            var nf = new Dictionary<string, string> { { "Cache-Control", "no-cache" } };
+            try
+            {
+                if (string.IsNullOrEmpty(QrRoot) || !Directory.Exists(QrRoot)) { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("menu page not installed"), null); return; }
+                var full = Path.GetFullPath(QrRoot); var rel = req.Path.Substring(3); if (rel.Length == 0) rel = "index.html";
+                var p = Path.GetFullPath(Path.Combine(full, rel.Replace('/', Path.DirectorySeparatorChar)));
+                if (!p.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || !File.Exists(p)) { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("not found"), null); return; }
+                string t; if (!Mime.TryGetValue(Path.GetExtension(p), out t)) t = "application/octet-stream";
+                res.Send(200, t, req.Method == "HEAD" ? new byte[0] : File.ReadAllBytes(p), nf);
+            }
+            catch { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("not found"), null); }
+        }
+
+        void QrMenu(HttpReq req, HttpRes res)
+        {
+            lock (sync)
+            {
+                if (data == null) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "empty" } }); return; }
+                var st = J.D(J.Get(data, "settings")) ?? new Dict();
+                Dict table; if (!QrTable(req.Q("t"), out table)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "table" } }); return; }
+                var head = new Dict {
+                    { "ok", true }, { "enabled", QrOn() }, { "name", J.Str(J.Get(st, "name")) }, { "currency", J.Str(J.Get(st, "currency")) },
+                    { "decimals", J.Get(st, "decimals") == null ? 2 : (int)J.Num(J.Get(st, "decimals")) }, { "welcome", Clean(J.Str(J.Get(st, "qrWelcome")), 240) },
+                    { "hasLogo", J.Str(J.Get(st, "logo")).StartsWith("data:") }, { "table", new Dict { { "id", J.Str(J.Get(table, "id")) }, { "name", J.Str(J.Get(table, "name")) }, { "zone", J.Str(J.Get(table, "zone")) } } },
+                    { "calls", !J.Truthy(J.Get(st, "qrNoCalls")) } };
+                var cats = new ArrayList(); var items = new ArrayList(); var used = new HashSet<string>();
+                var prods = J.L(J.Get(data, "products")) ?? new ArrayList();
+                var catList = J.L(J.Get(data, "categories")) ?? new ArrayList();
+                foreach (var po in prods)
+                {
+                    var p = J.D(po); if (!Visible(p)) continue;
+                    var img = J.Str(J.Get(p, "image")); var id = J.Str(J.Get(p, "id"));
+                    var it = new Dict { { "id", id }, { "name", J.Str(J.Get(p, "name")) }, { "price", Math.Round(J.Num(J.Get(p, "price")), 3) }, { "cat", J.Str(J.Get(p, "catId")) },
+                        { "icon", J.Str(J.Get(p, "icon")) }, { "desc", Clean(J.Str(J.Get(p, "desc")), 240) }, { "avail", Avail(p) } };
+                    if (img.StartsWith("data:")) it["img"] = "/m/img/" + Uri.EscapeDataString(id) + "?v=" + img.Length;
+                    items.Add(it); used.Add(J.Str(J.Get(p, "catId")));
+                }
+                foreach (var co in catList) { var c = J.D(co); if (c == null) continue; var cid = J.Str(J.Get(c, "id")); if (!used.Contains(cid)) continue; cats.Add(new Dict { { "id", cid }, { "name", J.Str(J.Get(c, "name")) }, { "icon", J.Str(J.Get(c, "icon")) } }); }
+                head["cats"] = cats; head["items"] = items;
+                QrJson(res, 200, head);
+            }
+        }
+
+        void QrImage(HttpReq req, HttpRes res)
+        {
+            string raw;
+            lock (sync)
+            {
+                var id = req.Path.Substring("/m/img/".Length); raw = "";
+                if (id == "_logo") { var st = J.D(J.Get(data ?? new Dict(), "settings")); raw = st == null ? "" : J.Str(J.Get(st, "logo")); }
+                else { var prods = J.L(J.Get(data ?? new Dict(), "products")); if (prods != null) foreach (var po in prods) { var p = J.D(po); if (p != null && J.Str(J.Get(p, "id")) == id && Visible(p)) { raw = J.Str(J.Get(p, "image")); break; } } }
+            }
+            var m = Regex.Match(raw, @"^data:(image/(?:png|jpeg|jpg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=\s]+)$");
+            if (!m.Success) { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("no image"), null); return; }
+            byte[] bytes; try { bytes = Convert.FromBase64String(m.Groups[2].Value); } catch { res.Send(404, "text/plain", Encoding.UTF8.GetBytes("bad image"), null); return; }
+            res.Send(200, m.Groups[1].Value, bytes, new Dictionary<string, string> { { "Cache-Control", "public, max-age=86400" } });
+        }
+
+        static string NewQrId() { return "q" + Guid.NewGuid().ToString("N").Substring(0, 14); }
+
+        void QrOrder(HttpReq req, HttpRes res)
+        {
+            Dict msg; try { msg = J.D(J.P(Encoding.UTF8.GetString(req.Body))); } catch { msg = null; }
+            if (msg == null || req.Body.Length > 64 * 1024) { QrJson(res, 400, new Dict { { "ok", false }, { "error", "json" }, { "msg", "طلب غير صالح" } }); return; }
+            lock (sync)
+            {
+                Dict table; if (data == null || !QrTable(J.Str(J.Get(msg, "t")), out table)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "table" }, { "msg", "رمز الطاولة غير صالح، امسح الرمز من جديد" } }); return; }
+                if (!QrOn()) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "off" }, { "msg", "الطلب من الهاتف غير مفعّل حالياً، ناد النادل من فضلك" } }); return; }
+                var list = J.L(J.Get(msg, "items"));
+                if (list == null || list.Count == 0 || list.Count > 40) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "items" }, { "msg", "سلّتك فارغة" } }); return; }
+                var prods = J.L(J.Get(data, "products")) ?? new ArrayList();
+                var byId = new Dictionary<string, Dict>(); foreach (var po in prods) { var p = J.D(po); if (p != null) byId[J.Str(J.Get(p, "id"))] = p; }
+                var lines = new ArrayList(); double total = 0; var qtyOf = new Dictionary<string, double>();
+                foreach (var lo in list)
+                {
+                    var l = J.D(lo); if (l == null) continue; Dict p; var pid = J.Str(J.Get(l, "id"));
+                    if (!byId.TryGetValue(pid, out p) || !Visible(p)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "gone" }, { "msg", "أحد الأصناف لم يعد متوفراً، حدّث القائمة" } }); return; }
+                    var q = Math.Floor(J.Num(J.Get(l, "qty"))); if (q < 1 || q > 50) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "qty" }, { "msg", "كمية غير صالحة" } }); return; }
+                    double have; qtyOf.TryGetValue(pid, out have); qtyOf[pid] = have + q;
+                    if (J.Truthy(J.Get(p, "trackStock")) && J.Num(J.Get(p, "stock")) < qtyOf[pid]) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "stock" }, { "msg", "«" + J.Str(J.Get(p, "name")) + "» غير متوفر بهذه الكمية" } }); return; }
+                    var price = Math.Round(J.Num(J.Get(p, "price")), 3); total += price * q;
+                    lines.Add(new Dict { { "pid", pid }, { "name", J.Str(J.Get(p, "name")) }, { "price", price }, { "qty", (long)q }, { "note", Clean(J.Str(J.Get(l, "note")), 100) }, { "kitchen", !(J.Get(p, "kitchen") is bool) || (bool)J.Get(p, "kitchen") } });
+                }
+                if (lines.Count == 0) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "items" }, { "msg", "سلّتك فارغة" } }); return; }
+                var tid = J.Str(J.Get(table, "id"));
+                var qo = J.L(J.Get(data, "qrOrders")) ?? new ArrayList();
+                int pending = qo.Cast<object>().Count(o => { var d = J.D(o); return d != null && J.Str(J.Get(d, "status")) == "new"; });
+                int pendingTbl = qo.Cast<object>().Count(o => { var d = J.D(o); return d != null && J.Str(J.Get(d, "status")) == "new" && J.Str(J.Get(d, "tableId")) == tid && J.Str(J.Get(d, "kind")) != "call"; });
+                if (pendingTbl >= QrMaxPendingTable || pending >= 150) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "busy" }, { "msg", "لديك طلبات بانتظار الموافقة، ناد النادل من فضلك" } }); return; }
+                string why; if (!QrRate(req.RemoteIp, out why)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "rate" }, { "msg", why } }); return; }
+                var now = Rules_Now(); var day = Rules.DayKey(now);
+                long no = 0; foreach (var o in qo) { var d = J.D(o); if (d != null && J.Str(J.Get(d, "kind")) != "call" && Rules.DayKey(J.Num(J.Get(d, "at"))) == day) no = Math.Max(no, (long)J.Num(J.Get(d, "qno"))); }
+                var rec = new Dict { { "id", NewQrId() }, { "kind", "order" }, { "tableId", tid }, { "tableName", J.Str(J.Get(table, "name")) }, { "zone", J.Str(J.Get(table, "zone")) },
+                    { "items", lines }, { "note", Clean(J.Str(J.Get(msg, "note")), 200) }, { "total", Math.Round(total, 3) }, { "at", (long)now }, { "status", "new" }, { "qno", no + 1 }, { "ip", req.RemoteIp } };
+                var ops = new ArrayList { new Dict { { "col", "qrOrders" }, { "put", new ArrayList { rec } } } };
+                // نظافة: حذف السجلات المنتهية الأقدم من 3 أيام
+                var old = qo.Cast<object>().Select(J.D).Where(d => d != null && J.Str(J.Get(d, "status")) != "new" && now - J.Num(J.Get(d, "at")) > 3 * 86400000.0).Select(d => (object)J.Str(J.Get(d, "id"))).ToList();
+                if (old.Count > 0) ops.Add(new Dict { { "col", "qrOrders" }, { "del", new ArrayList(old) } });
+                Apply(ops, "qr");
+                QrJson(res, 200, new Dict { { "ok", true }, { "id", rec["id"] }, { "no", no + 1 }, { "total", rec["total"] } });
+            }
+        }
+
+        void QrCall(HttpReq req, HttpRes res)
+        {
+            Dict msg; try { msg = J.D(J.P(Encoding.UTF8.GetString(req.Body))); } catch { msg = null; }
+            if (msg == null) { QrJson(res, 400, new Dict { { "ok", false }, { "error", "json" } }); return; }
+            lock (sync)
+            {
+                Dict table; if (data == null || !QrTable(J.Str(J.Get(msg, "t")), out table)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "table" }, { "msg", "رمز الطاولة غير صالح" } }); return; }
+                var st = J.D(J.Get(data, "settings")) ?? new Dict();
+                if (!QrOn() || J.Truthy(J.Get(st, "qrNoCalls"))) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "off" }, { "msg", "الخدمة غير مفعّلة" } }); return; }
+                var what = J.Str(J.Get(msg, "what")) == "bill" ? "bill" : "waiter"; var tid = J.Str(J.Get(table, "id")); var now = Rules_Now();
+                lock (qrCallAt) { double last; var k = tid + "|" + what; if (qrCallAt.TryGetValue(k, out last) && now - last < 30000) { QrJson(res, 200, new Dict { { "ok", true }, { "again", true } }); return; } qrCallAt[k] = now; }
+                string why; if (!QrRate(req.RemoteIp + "#c", out why)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "rate" }, { "msg", why } }); return; }
+                var rec = new Dict { { "id", NewQrId() }, { "kind", "call" }, { "what", what }, { "tableId", tid }, { "tableName", J.Str(J.Get(table, "name")) }, { "at", (long)now }, { "status", "new" } };
+                Apply(new ArrayList { new Dict { { "col", "qrOrders" }, { "put", new ArrayList { rec } } } }, "qr");
+                QrJson(res, 200, new Dict { { "ok", true }, { "id", rec["id"] } });
+            }
+        }
+
+        void QrStatus(HttpReq req, HttpRes res)
+        {
+            lock (sync)
+            {
+                Dict table; if (data == null || !QrTable(req.Q("t"), out table)) { QrJson(res, 200, new Dict { { "ok", false }, { "error", "table" } }); return; }
+                var id = req.Q("id"); var qo = J.L(J.Get(data, "qrOrders")); Dict rec = null;
+                if (qo != null) foreach (var o in qo) { var d = J.D(o); if (d != null && J.Str(J.Get(d, "id")) == id && J.Str(J.Get(d, "tableId")) == J.Str(J.Get(table, "id"))) { rec = d; break; } }
+                if (rec == null) { QrJson(res, 200, new Dict { { "ok", true }, { "status", "gone" } }); return; }
+                var status = J.Str(J.Get(rec, "status")); bool ready = false;
+                if (status == "accepted") { var tk = J.L(J.Get(data, "tickets")); if (tk != null) foreach (var o in tk) { var d = J.D(o); if (d != null && J.Str(J.Get(d, "id")) == id) { ready = J.Truthy(J.Get(d, "done")); break; } } }
+                QrJson(res, 200, new Dict { { "ok", true }, { "status", status }, { "ready", ready }, { "reason", Clean(J.Str(J.Get(rec, "reason")), 160) }, { "no", J.Get(rec, "qno") } });
+            }
+        }
+
+        /// <summary>روابط QR لكل الطاولات (تحتاج مفتاح الربط): تستعملها شاشة الإعدادات لطباعة الرموز</summary>
+        Dict QrLinks()
+        {
+            var hosts = new List<string>();
+            try
+            {
+                foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up || ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
+                    foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue; var ip = ua.Address.ToString();
+                        if (ip.StartsWith("169.254.")) continue; hosts.Add(ip);
+                    }
+                }
+            }
+            catch { }
+            hosts = hosts.OrderBy(h => h.StartsWith("192.168.") ? 0 : h.StartsWith("10.") ? 1 : h.StartsWith("172.") ? 2 : 3).ToList();
+            var tabs = J.L(J.Get(data ?? new Dict(), "tables")) ?? new ArrayList(); var links = new ArrayList();
+            foreach (var t in tabs) { var td = J.D(t); if (td == null) continue; var id = J.Str(J.Get(td, "id")); links.Add(new Dict { { "id", id }, { "name", J.Str(J.Get(td, "name")) }, { "zone", J.Str(J.Get(td, "zone")) }, { "token", QrToken(id) } }); }
+            return new Dict { { "ok", true }, { "port", port }, { "hosts", new ArrayList(hosts) }, { "links", links }, { "enabled", data != null && QrOn() } };
+        }
+
         static double Rules_Now() { return (DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds; }
 
         public void Listen() { http = new MiniHttp(IPAddress.Any, port, Handle); http.Start(); }
