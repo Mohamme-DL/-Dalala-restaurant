@@ -1606,7 +1606,7 @@ const POS = {
     this.cur = this.blank(o.type); this.tendered = ''; this.sel = null; this.render();
   },
   sendKitchen(o, deferPrint) {
-    const items = o.items.filter(i => i.qty > i.sent && i.kitchen !== false).map(i => ({ name: i.name, qty: i.qty - i.sent, note: i.note, prn: i.prn }));
+    const items = o.items.filter(i => i.qty > i.sent && i.kitchen !== false).map(i => ({ name: i.name, qty: i.qty - i.sent, note: i.note, prn: i.prn, pid: i.pid }));
     o.items.forEach(i => i.sent = i.qty);
     if (!items.length || (isQuick() && !S().kitchenPrint)) return;
     const t = { id: uid(), orderId: o.id, label: orderLabel(o), type: o.type, dailyNo: o.dailyNo, items, note: o.note, at: Date.now(), done: false, user: App.user.name };
@@ -2877,7 +2877,9 @@ VIEWS.settings = (el) => {
             <input class="inp py-1.5 text-xs" placeholder="اسم القسم (اختياري) مثل: المشويات" value="${esc(s['kitchenLabel' + n] || '')}" onchange="Cfg.v('kitchenLabel${n}',this.value.trim())">
             <select class="inp py-1.5 text-xs" id="prnK${n}" onchange="Cfg.v('${n === 1 ? 'kitchenPrinter' : 'kitchenPrinter' + n}',this.value)"><option value="">${n === 1 ? 'نفس طابعة الفواتير' : '— غير مستخدمة —'}</option>${n === 1 ? `<option value="-" ${s.kitchenPrinter === '-' ? 'selected' : ''}>بلا — لا توجد طابعة</option>` : ''}</select></div>`).join('')}
           <p class="text-[11px] text-slate-500 mt-1">اسم القسم يُطبع أعلى التذكرة ليعرف كل قسم نسخته. عند اختيار أكثر من طابعة تُطبع تذكرة المطبخ مباشرة على كل الطابعات.</p>
-          <div class="mt-2">${sw('kitchenAsk', 'اختيار طابعة المطبخ عند كل طلب', 'عند الحفظ أو البيع تظهر نافذة تختار منها القسم/الطابعة التي تذهب لها التذكرة بدل الطباعة على الكل (تعمل عند وجود أكثر من طابعة مطبخ)')}</div></div>` :
+          <div class="mt-2">${sw('kitchenAsk', 'اختيار طابعة المطبخ عند كل طلب', 'عند الحفظ أو البيع تظهر نافذة تختار منها القسم/الطابعة التي تذهب لها التذكرة بدل الطباعة على الكل (تعمل عند وجود أكثر من طابعة مطبخ)')}
+            <label class="flex items-center justify-between gap-3 py-2.5 border-b border-slate-800"><span><span class="text-sm">الطباعة التلقائية حسب أقسام الأصناف المحفوظة</span><span class="block text-[11px] text-slate-500">تتعلّم المنظومة طابعة/قسم كل صنف من اختيارك، وعندما تكون كل أصناف الطلب معروفة تُوزَّع على الطابعات بلا نافذة (الصنف الجديد يُسأل عنه). أوقفه لتظهر النافذة دائماً.</span></span><label class="switch"><input type="checkbox" ${s.kitchenAuto !== false ? 'checked' : ''} onchange="Cfg.v('kitchenAuto',this.checked)"><span></span></label></label>
+            <div class="flex items-center justify-between gap-3 py-2.5 text-xs text-slate-400"><span>أقسام الأصناف المحفوظة: <b class="num text-slate-200">${Object.keys(s.prnMemo || {}).length}</b></span><button class="btn-ghost text-xs" onclick="QrOrder.clearMemo()"><i class="fa-solid fa-eraser"></i> مسح الذاكرة</button></div></div></div>` :
       `<p class="text-[11px] text-slate-500 mt-2">للطباعة المباشرة بدون نافذة وتحديد طابعة للمطبخ استخدم نسخة البرنامج (Dalala.exe).</p>`}
       <div class="flex gap-2 mt-4"><button class="btn-ghost text-xs" onclick="Printer.test()"><i class="fa-solid fa-print"></i> طباعة تجريبية</button></div>
     </div>
@@ -3579,16 +3581,26 @@ const Printer = {
     // أكثر من طابعة مطبخ: نفس التذكرة تُطبع مباشرة على كل طابعة (لا يمكن اختيار طابعة محددة من نافذة الطباعة)
     if (!PRN()) return this.print(body, { kitchen: true, copies: s.kitchenCopies });
     const go = sel => sel.forEach(k => this.print((k.label ? `<div class="c b">${esc(k.label)}</div>` : '') + (k.items ? bodyFor(k.items) : body), { kitchen: true, copies: s.kitchenCopies, device: k.printer, forceDirect: true }));
+    // ذاكرة أقسام الأصناف: إن كان لكل أصناف التذكرة قسم محفوظ تُوزَّع تلقائياً بلا نافذة (الصنف المجهول يُسأل عنه أدناه)
+    if (!opts.qrAsk && !opts.only && !t.items.some(i => i.prn) && s.kitchenAuto !== false) {
+      const memo = s.prnMemo || {}, ln = list.map(k => k.n);
+      if (t.items.length && t.items.every(i => i.pid && memo[i.pid] && ln.includes(memo[i.pid]))) t.items.forEach(i => { i.prn = memo[i.pid]; });
+    }
     // طلب زبون QR (نافذة الطلب الفوري): تظهر خيارات طابعات المطبخ والأصناف موزّعة مسبقاً حسب ما تعلّمته المنظومة لكل صنف
     if (opts.qrAsk) return setTimeout(() => this.kitchenPick(t, list, go, { memo: true, after: opts.after }), 50);
     // توزيع الأصناف على الطابعات من أزرار شاشة البيع: كل طابعة تطبع أصنافها فقط (غير الموزّع يذهب للطابعة الأولى)
-    if (!opts.only && !opts.all && t.items.some(i => i.prn)) {
+    if (!opts.only && t.items.some(i => i.prn)) {
       const sel = list.map(k => Object.assign({}, k, { items: t.items.filter(i => (list.some(x => x.n === i.prn) ? i.prn : list[0].n) === k.n) })).filter(k => k.items.length);
       t.printedTo = sel.map(k => k.n); return go(sel);
     }
     if (opts.only) return go(list.filter(k => opts.only.includes(k.n)));
     // خيار «اختيار طابعة المطبخ عند كل طلب»: نافذة يختار منها الكاشير الأقسام (بعد انتهاء عملية البيع/الحفظ مباشرة)
-    if (s.kitchenAsk && !opts.all) return setTimeout(() => this.kitchenPick(t, list, go), 250);
+    if (s.kitchenAsk && !opts.all) return setTimeout(() => this.kitchenPick(t, list, go, { memo: true }), 250);
+    // أصناف بعضها معروف القسم: المعروف إلى طابعته، والمجهول إلى كل الطابعات (لا يضيع شيء)
+    if (!opts.only && s.kitchenAuto !== false) {
+      const memo = s.prnMemo || {}, ln = list.map(k => k.n), known = t.items.filter(i => i.pid && memo[i.pid] && ln.includes(memo[i.pid]));
+      if (known.length && known.length < t.items.length) { const sel = list.map(k => Object.assign({}, k, { items: t.items.filter(i => !known.includes(i) || memo[i.pid] === k.n) })).filter(k => k.items.length); return go(sel); }
+    }
     list.forEach(k => this.print((k.label ? `<div class="c b">${esc(k.label)}</div>` : '') + body, { kitchen: true, copies: s.kitchenCopies, device: k.printer, forceDirect: true }));
   },
   kitchenPick(t, list, go, ex = {}) {

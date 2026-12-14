@@ -242,7 +242,7 @@ function build(it) {
       const line = o.items.find(l => l.pid === p.id && (l.note || '') === note && l.price === p.price && (l.sent || 0) >= l.qty);
       if (line) { line.qty += x.qty; line.sent = line.qty; }
       else o.items.push({ pid: p.id, name: p.name, price: p.price, cost: unitCostOf(p, d), qty: x.qty, note, sent: x.qty, kitchen: p.kitchen !== false });
-      if (p.kitchen !== false) tItems.push({ name: p.name, qty: x.qty, note });
+      if (p.kitchen !== false) tItems.push({ name: p.name, qty: x.qty, note, pid: p.id });
     }
     if (!tItems.length && !it.items.length) return null;
     const ops = [{ col: 'open', put: [o] }];
