@@ -266,7 +266,7 @@ function defaultData() {
     settings: {
       name: 'مطعم وكافيه دلالة', address: 'طرابلس - ليبيا', phone: '09xxxxxxxx', logo: '',
       currency: 'د.ل', decimals: 2, taxRate: 0, serviceRate: 0, serviceDineOnly: true, deliveryFee: 5, deliveryFeeTo: 'driver',
-      footer: 'شكراً لزيارتكم .. نتمنى رؤيتكم مجدداً', paper: 80, autoPrint: true, kitchenPrint: true, qrOn: true, qrNoCalls: false, qrAuto: false, qrWelcome: '', qrBase: '',
+      footer: 'شكراً لزيارتكم .. نتمنى رؤيتكم مجدداً', paper: 80, autoPrint: true, kitchenPrint: true, qrOn: true, qrPopup: false, readyAlert: true, qrNoCalls: false, qrAuto: false, qrWelcome: '', qrBase: '',
       kitchenCopies: 1, receiptCopies: 1, silentPrint: true, printerName: '', a4Printer: '', kitchenPrinter: '', kitchenAsk: false, kitchenPrinter2: '', kitchenPrinter3: '', kitchenPrinter4: '', kitchenLabel1: '', kitchenLabel2: '', kitchenLabel3: '', kitchenLabel4: '',
       mode: 'restaurant', modeChosen: false, quickPopup: false,
       requireShift: true, nextInvoice: 1, dailyNo: { day: '', n: 0 }, showImages: true, sound: true,
@@ -551,6 +551,7 @@ const Perm = {
   def(k) { const p = PERMS.find(x => x.k === k); return p ? p.d : false; },
   can(k) {
     const u = App.user; if (!u) return false; if (u.role === 'admin') return true;
+    if (u.role === 'kitchen') return k === 'kitchen';   // مستخدم المطبخ: شاشة المطبخ فقط
     return u.perms && u.perms[k] !== undefined ? !!u.perms[k] : this.def(k);
   },
   /** allowed -> true; otherwise ask for the manager PIN (same behaviour as before for protected actions) */
@@ -637,8 +638,8 @@ const App = {
     if (!this.loginUser || !users.find(u => u.id === this.loginUser)) this.loginUser = users[0] && users[0].id;
     $('#loginUsers').innerHTML = users.map(u => `
       <button onclick="App.pickUser('${u.id}')" class="press flex items-center gap-2 p-2.5 rounded-xl border transition ${u.id === this.loginUser ? 'bg-sky-500/15 border-sky-500/50 text-white' : 'bg-slate-800/60 border-slate-700 text-slate-300 hover:bg-slate-800'}">
-        <span class="w-8 h-8 rounded-lg flex items-center justify-center ${u.role === 'admin' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}"><i class="fa-solid ${u.role === 'admin' ? 'fa-user-tie' : 'fa-user'}"></i></span>
-        <span class="text-right"><span class="block text-sm font-bold">${esc(u.name)}</span><span class="block text-[10px] text-slate-400">${u.role === 'admin' ? 'مدير' : 'كاشير'}</span></span>
+        <span class="w-8 h-8 rounded-lg flex items-center justify-center ${u.role === 'admin' ? 'bg-amber-500/20 text-amber-300' : u.role === 'kitchen' ? 'bg-orange-500/15 text-orange-300' : 'bg-sky-500/20 text-sky-300'}"><i class="fa-solid ${u.role === 'admin' ? 'fa-user-tie' : u.role === 'kitchen' ? 'fa-fire-burner' : 'fa-user'}"></i></span>
+        <span class="text-right"><span class="block text-sm font-bold">${esc(u.name)}</span><span class="block text-[10px] text-slate-400">${u.role === 'admin' ? 'مدير' : u.role === 'kitchen' ? 'مطبخ' : 'كاشير'}</span></span>
       </button>`).join('');
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'];
     $('#pinPad').innerHTML = keys.map(k => `<button onpointerdown="App.pinKey('${k}')" class="press py-3.5 rounded-xl text-xl font-bold border transition ${k === 'C' ? 'bg-rose-950/40 border-rose-800/40 text-rose-300' : k === '⌫' ? 'bg-slate-800 border-slate-700 text-amber-300' : 'bg-slate-800 border-slate-700 hover:bg-slate-700'}">${k}</button>`).join('');
@@ -676,10 +677,11 @@ const App = {
     $('#hdrUser').textContent = u.name + (u.role === 'admin' ? ' (مدير)' : '');
     this.brand();
     this.applyMode();
-    this.go('pos');
+    this.go(this.isKitchen() ? 'kitchen' : 'pos');
     this.updateShiftBadge();
     try { Kbd.btn(); } catch (e) {}
-    if (!S().modeChosen && u.role === 'admin') this.chooseMode(true);
+    if (u.role === 'kitchen') { /* المطبخ بلا وردية ولا اختيار نمط */ }
+    else if (!S().modeChosen && u.role === 'admin') this.chooseMode(true);
     else if (S().requireShift && !Shift.current()) Shift.openDialog();
     Store.save();
   },
@@ -726,18 +728,20 @@ const App = {
     this.renderLogin();
   },
   isAdmin() { return this.user && this.user.role === 'admin'; },
+  isKitchen() { return !!(this.user && this.user.role === 'kitchen'); },
 
   /* ---------- Navigation ---------- */
   renderNav() {
-    $('#sidebar').innerHTML = NAV.filter(n => (!n.admin || this.isAdmin()) && (!n.perm || Perm.can(n.perm)) && !(n.full && isQuick()) && !(n.mat && !useMat())).map(n => `
+    $('#sidebar').innerHTML = NAV.filter(n => (!this.isKitchen() || n.id === 'kitchen') && (!n.admin || this.isAdmin()) && (!n.perm || Perm.can(n.perm)) && !(n.full && isQuick() && !this.isKitchen()) && !(n.mat && !useMat())).map(n => `
       <button class="nav-btn ${this.view === n.id ? 'active' : ''}" onclick="App.go('${n.id}')"><i class="fa-solid ${n.icon} text-lg"></i>${n.name}</button>`).join('') +
       `<div class="flex-1"></div>
-       <button class="nav-btn" id="navShiftBtn" onclick="App.shiftBtn()">${this.shiftBtnHtml()}</button>
+       ${this.isKitchen() ? '' : `<button class="nav-btn" id="navShiftBtn" onclick="App.shiftBtn()">${this.shiftBtnHtml()}</button>`}
        <div class="text-center text-[9px] text-slate-600 py-1">v${APP_VERSION}</div>`;
   },
   applyMode() {
     const q = isQuick();
     { const he = $('#hdrEdit'); if (he) he.classList.toggle('hidden', !Perm.can('editLastInvoice')); }
+    { const ha = $('#hdrActions'); if (ha) ha.classList.toggle('hidden', this.isKitchen()); const hs = $('#hdrShift'); if (hs) hs.classList.toggle('hidden', this.isKitchen()); }
     $('#hdrHold').classList.toggle('hidden', false); $('#hdrTables').classList.toggle('hidden', q);
     { const hb = $('#hdrHold'); if (hb) { const sp = hb.querySelector('span.kbd'); hb.title = q ? 'تعليق الفاتورة الحالية لخدمة زبون آخر ثم استدعائها' : ''; hb.lastChild.textContent = q ? 'تعليق' : 'حفظ/مطبخ'; if (sp) sp.textContent = 'F4'; } }
     $('#orderTypeTabs').classList.toggle('hidden', q);
@@ -765,8 +769,9 @@ const App = {
     });
   },
   go(id) {
+    if (this.isKitchen()) id = 'kitchen';
     const n = NAV.find(x => x.id === id);
-    if (n && n.full && isQuick()) id = 'pos';
+    if (n && n.full && isQuick() && !this.isKitchen()) id = 'pos';
     if (n && n.mat && !useMat()) id = 'pos';
     if (n && ((n.admin && !this.isAdmin()) || (n.perm && !Perm.can(n.perm)))) return toast('لا تملك صلاحية الوصول', 'error');
     if (id === 'settings' && this.view !== 'settings') Cfg._tab = '';
@@ -823,6 +828,7 @@ const App = {
         return;
       }
       if (e.key === 'Escape' && Modal.isOpen) { e.preventDefault(); return Modal.close(); }
+      if (this.isKitchen()) return;   // مستخدم المطبخ: لا اختصارات بيع
       const map = { F1: () => POS.openSearch(), F2: () => POS.clear(), F3: () => POS.newOrder(), F4: () => POS.hold(), F5: () => this.go('tables'), F6: () => POS.printPreBill(), F7: () => POS.discount(), F8: () => POS.pay('cash'), F9: () => POS.pay('card'), F11: () => this.toggleFullscreen() };
       if (isQuick() && e.key === 'F5') { e.preventDefault(); return; }
       if (map[e.key]) { e.preventDefault(); if (Modal.isOpen && e.key !== 'F11') return; if (this.view !== 'pos' && !['F5', 'F11'].includes(e.key)) this.go('pos'); map[e.key](); return; }
@@ -1997,7 +2003,7 @@ VIEWS.kitchen = (el) => {
     }).join('')}</div>` : `<div class="text-center py-16 text-slate-500"><i class="fa-solid fa-mug-hot text-5xl mb-3"></i><p>لا توجد طلبات قيد التحضير</p></div>`) +
     (done.length ? `<h3 class="text-sm font-bold text-slate-400 mt-6 mb-2">تم تجهيزها مؤخراً</h3><div class="flex flex-wrap gap-2">${done.map(t => `<span class="chip bg-slate-800 border-slate-700 text-slate-400">${esc(t.label)} • ${fmtTime(t.doneAt || t.at)}</span>`).join('')}</div>` : '');
 };
-const Kitchen = { done(id) { const t = DB.tickets.find(x => x.id === id); if (t) { t.done = true; t.doneAt = Date.now(); Store.save(); beep(990, .1); App.refresh(); } } };
+const Kitchen = { done(id) { const t = DB.tickets.find(x => x.id === id); if (t) { t.done = true; t.doneAt = Date.now(); t.readyAt = t.doneAt; t.ack = false; t.readyBy = (App.user && App.user.name) || ''; Store.save(); beep(990, .1); App.refresh(); } } };
 
 /* ---------------- Date range helper ---------------- */
 const Range = {
@@ -2766,8 +2772,8 @@ VIEWS.users = (el) => {
   el.innerHTML = pageHead('المستخدمون والصلاحيات', 'fa-users', `<button class="btn-primary" onclick="Users.edit()"><i class="fa-solid fa-user-plus"></i> مستخدم جديد</button>`) +
     `<div class="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">${DB.users.map(u => `
       <div class="card p-4 ${u.active ? '' : 'opacity-50'}"><div class="flex items-center gap-3 mb-3">
-        <span class="w-11 h-11 rounded-xl flex items-center justify-center ${u.role === 'admin' ? 'bg-amber-500/20 text-amber-300' : 'bg-sky-500/20 text-sky-300'}"><i class="fa-solid ${u.role === 'admin' ? 'fa-user-tie' : 'fa-user'} text-lg"></i></span>
-        <div><div class="font-bold">${esc(u.name)}</div><div class="text-xs text-slate-400">${u.role === 'admin' ? 'مدير — كل الصلاحيات' : 'كاشير — ' + Perm.count(u) + ' من ' + PERMS.length + ' صلاحية'}</div></div></div>
+        <span class="w-11 h-11 rounded-xl flex items-center justify-center ${u.role === 'admin' ? 'bg-amber-500/20 text-amber-300' : u.role === 'kitchen' ? 'bg-orange-500/15 text-orange-300' : 'bg-sky-500/20 text-sky-300'}"><i class="fa-solid ${u.role === 'admin' ? 'fa-user-tie' : u.role === 'kitchen' ? 'fa-fire-burner' : 'fa-user'} text-lg"></i></span>
+        <div><div class="font-bold">${esc(u.name)}</div><div class="text-xs text-slate-400">${u.role === 'admin' ? 'مدير — كل الصلاحيات' : u.role === 'kitchen' ? 'مطبخ — تُفتح له شاشة المطبخ فقط' : 'كاشير — ' + Perm.count(u) + ' من ' + PERMS.length + ' صلاحية'}</div></div></div>
         <div class="flex gap-2"><button class="btn-ghost flex-1 text-xs py-1.5" onclick="Users.edit('${u.id}')"><i class="fa-solid fa-pen"></i> تعديل</button>
         ${u.id !== App.user.id ? `<button class="btn-ghost text-xs py-1.5 text-rose-300" onclick="Users.del('${u.id}')"><i class="fa-solid fa-trash"></i></button>` : ''}</div></div>`).join('')}</div>
     <div class="card p-4 mt-4 text-sm text-slate-400 leading-relaxed"><b class="text-slate-200">الصلاحيات:</b> يمكنك ضبط صلاحيات كل كاشير من زر «تعديل». الافتراضي: الكاشير يستطيع البيع وحفظ الطلبات وتسجيل المصروفات وعرض فواتير ورديته. الخصم، تعديل الأسعار، حذف صنف أُرسل للمطبخ، وإلغاء الفواتير تتطلب رمز المدير.</div>`;
@@ -2780,16 +2786,16 @@ const Users = {
     const w = Modal.open(`<div class="space-y-3">
       <div><label class="lbl">الاسم</label><input class="inp" value="${esc(u.name)}" data-n autofocus></div>
       <div><label class="lbl">الرمز السري (4-8 أرقام)</label><input class="inp num tracking-widest" inputmode="numeric" value="${esc(u.pin)}" data-p maxlength="8"></div>
-      <div><label class="lbl">الصلاحية</label><select class="inp" data-r><option value="cashier" ${u.role === 'cashier' ? 'selected' : ''}>كاشير</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>مدير</option></select></div>
+      <div><label class="lbl">الصلاحية</label><select class="inp" data-r><option value="cashier" ${u.role === 'cashier' ? 'selected' : ''}>كاشير</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>مدير</option><option value="kitchen" ${u.role === 'kitchen' ? 'selected' : ''}>مطبخ (تُفتح له شاشة المطبخ فقط)</option></select></div>
       <label class="flex items-center justify-between card p-2.5 text-sm"><span>الحساب مفعّل</span><label class="switch"><input type="checkbox" ${u.active ? 'checked' : ''} data-a><span></span></label></label>
-      <div data-perms class="${u.role === 'admin' ? 'hidden' : ''}">
+      <div data-perms class="${u.role === 'admin' || u.role === 'kitchen' ? 'hidden' : ''}">
         <div class="flex items-center justify-between mb-1.5"><span class="lbl !mb-0">صلاحيات الكاشير</span><span class="flex gap-1">
           <button type="button" class="chip bg-slate-800 border-slate-700 text-slate-300" data-pre="def">الافتراضي</button><button type="button" class="chip bg-slate-800 border-slate-700 text-slate-300" data-pre="all">الكل</button><button type="button" class="chip bg-slate-800 border-slate-700 text-slate-300" data-pre="none">بدون</button></span></div>
         <p class="text-[11px] text-slate-500 mb-2">الصلاحية غير المفعّلة لا تمنع العملية نهائياً، بل تطلب رمز المدير عند تنفيذها (وتُخفي الصفحات).</p>
         <div class="max-h-64 overflow-y-auto pr-1 space-y-2">${groups.map(g => `<div><div class="text-[11px] font-bold text-slate-400 mb-1">${g}</div>${PERMS.filter(p => p.g === g).map(p => `<label class="flex items-center justify-between gap-2 py-1.5 border-b border-slate-800 text-sm"><span>${p.n}</span><label class="switch"><input type="checkbox" data-pk="${p.k}" ${cur(p.k) ? 'checked' : ''}><span></span></label></label>`).join('')}</div>`).join('')}</div></div></div>
       <div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary" data-ok>حفظ</button></div>`, { title: id ? 'تعديل مستخدم' : 'مستخدم جديد', icon: 'fa-user', size: 'max-w-md' });
     const roleSel = $('[data-r]', w);
-    roleSel.onchange = () => $('[data-perms]', w).classList.toggle('hidden', roleSel.value === 'admin');
+    roleSel.onchange = () => $('[data-perms]', w).classList.toggle('hidden', roleSel.value === 'admin' || roleSel.value === 'kitchen');
     $$('[data-pre]', w).forEach(b => b.onclick = () => $$('[data-pk]', w).forEach(c => { c.checked = b.dataset.pre === 'all' ? true : b.dataset.pre === 'none' ? false : Perm.def(c.dataset.pk); }));
     $('[data-ok]', w).onclick = () => {
       const name = $('[data-n]', w).value.trim(), pin = $('[data-p]', w).value.trim(), role = $('[data-r]', w).value, active = $('[data-a]', w).checked;
@@ -3573,6 +3579,8 @@ const Printer = {
     // أكثر من طابعة مطبخ: نفس التذكرة تُطبع مباشرة على كل طابعة (لا يمكن اختيار طابعة محددة من نافذة الطباعة)
     if (!PRN()) return this.print(body, { kitchen: true, copies: s.kitchenCopies });
     const go = sel => sel.forEach(k => this.print((k.label ? `<div class="c b">${esc(k.label)}</div>` : '') + (k.items ? bodyFor(k.items) : body), { kitchen: true, copies: s.kitchenCopies, device: k.printer, forceDirect: true }));
+    // طلب زبون QR (نافذة الطلب الفوري): تظهر خيارات طابعات المطبخ والأصناف موزّعة مسبقاً حسب ما تعلّمته المنظومة لكل صنف
+    if (opts.qrAsk) return setTimeout(() => this.kitchenPick(t, list, go, { memo: true, after: opts.after }), 50);
     // توزيع الأصناف على الطابعات من أزرار شاشة البيع: كل طابعة تطبع أصنافها فقط (غير الموزّع يذهب للطابعة الأولى)
     if (!opts.only && !opts.all && t.items.some(i => i.prn)) {
       const sel = list.map(k => Object.assign({}, k, { items: t.items.filter(i => (list.some(x => x.n === i.prn) ? i.prn : list[0].n) === k.n) })).filter(k => k.items.length);
@@ -3583,7 +3591,7 @@ const Printer = {
     if (s.kitchenAsk && !opts.all) return setTimeout(() => this.kitchenPick(t, list, go), 250);
     list.forEach(k => this.print((k.label ? `<div class="c b">${esc(k.label)}</div>` : '') + body, { kitchen: true, copies: s.kitchenCopies, device: k.printer, forceDirect: true }));
   },
-  kitchenPick(t, list, go) {
+  kitchenPick(t, list, go, ex = {}) {
     const name = k => k.label || ('طابعة ' + k.n);
     // التوزيع: لكل طابعة مجموعة الأصناف التي ستُطبع عليها (نفس الطلب ونفس رقم الطلب في كل التذاكر)
     const assign = {}; list.forEach(k => assign[k.n] = new Set());
@@ -3594,7 +3602,7 @@ const Printer = {
       <p class="text-[11px] text-slate-500 mt-2 text-center">أرقام الأقسام: اختيار الطابعة بكل الأصناف — Enter للطباعة — Esc بدون طباعة</p>
       <div class="flex gap-2 mt-4"><button class="btn-primary flex-1 py-3" data-go disabled><i class="fa-solid fa-print"></i> طباعة</button>
         <button class="btn-ghost py-3" data-all><i class="fa-solid fa-layer-group"></i> الكل</button>
-        <button class="btn-ghost py-3" data-skip>بدون طباعة</button></div>`, { title: 'طباعة تذكرة المطبخ', icon: 'fa-kitchen-set', sticky: true, onClose: () => { fin = true; window.removeEventListener('keydown', keys, true); } });
+        <button class="btn-ghost py-3" data-skip>بدون طباعة</button></div>`, { title: 'طباعة تذكرة المطبخ', icon: 'fa-kitchen-set', sticky: true, onClose: () => { fin = true; window.removeEventListener('keydown', keys, true); if (ex.after) { const a = ex.after; ex.after = null; try { a(); } catch (e) { /* ignore */ } } } });
     const all = () => new Set(t.items.map((_, i) => i));
     const togglePrinter = n => { assign[n] = assign[n].size ? new Set() : all(); paint(); };
     const total = () => list.reduce((m, k) => m + assign[k.n].size, 0);
@@ -3620,12 +3628,15 @@ const Printer = {
     const finish = skip => {
       if (fin) return; fin = true; window.removeEventListener('keydown', keys, true); Modal.close(w);
       const sel = skip === true ? [] : list.filter(k => assign[k.n].size).map(k => Object.assign({}, k, { items: t.items.filter((_, i) => assign[k.n].has(i)) }));
+      // تعلّم المنظومة: الصنف الذي اختير له قسم واحد يُحفظ قسمه ليُعبَّأ تلقائياً في الطلبات القادمة
+      if (ex.memo && skip !== true) { const st = S(); st.prnMemo = st.prnMemo || {}; t.items.forEach((it, ix) => { if (!it.pid) return; const ks = list.filter(k => assign[k.n].has(ix)); if (ks.length === 1) st.prnMemo[it.pid] = ks[0].n; }); }
       t.printedTo = sel.map(k => k.n); Store.save();
       if (sel.length) { go(sel); toast('أُرسلت تذكرة المطبخ إلى: ' + sel.map(name).join('، '), 'success'); }
     };
     $('[data-go]', w).onclick = () => finish();
     $('[data-all]', w).onclick = () => { list.forEach(k => assign[k.n] = all()); finish(); };
     $('[data-skip]', w).onclick = () => finish(true);
+    if (ex.memo) { const memo = S().prnMemo || {}; t.items.forEach((i, ix) => { const n = memo[i.pid]; if (n && assign[n]) assign[n].add(ix); }); paint(); }
   },
   // طابعات المطبخ (حتى 4): الأولى «نفس طابعة الفواتير» إن تُركت فارغة، والباقي اختيارية
   kitchenList() {

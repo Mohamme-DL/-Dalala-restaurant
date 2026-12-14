@@ -5,6 +5,7 @@
 'use strict';
 const QrOrder = {
   seen: null, _modal: null, busy: new Set(), _links: null,
+  _pop: null, _popId: null, _popHandled: false, _dismissed: new Set(), _pickOpen: false, _rejOpen: false,
   list() { return Array.isArray(DB.qrOrders) ? DB.qrOrders : (DB.qrOrders = []); },
   pending() { return this.list().filter(x => x.status === 'new').sort((a, b) => (a.at || 0) - (b.at || 0)); },
   isHost() { return !!(typeof NETCFG !== 'undefined' && NETCFG.mode === 'host'); },
@@ -22,6 +23,9 @@ const QrOrder = {
       ${sw('تفعيل الطلب من هواتف الزبائن', 'عند الإيقاف يبقى المنيو للتصفح فقط', s.qrOn, "Cfg.v('qrOn',this.checked)")}
       ${sw('نداء النادل وطلب الحساب', 'زرّان في صفحة الزبون يرسلان تنبيهاً إلى الكاشير', !s.qrNoCalls, "Cfg.v('qrNoCalls',!this.checked)")}
       ${sw('قبول الطلبات تلقائياً وإرسالها للمطبخ', 'بدون انتظار الكاشير (يعمل من الجهاز الرئيسي). الأفضل إبقاؤه مغلقاً لتفادي الطلبات الوهمية', s.qrAuto, "Cfg.v('qrAuto',this.checked)")}
+      ${sw('إظهار طلب الزبون كرسالة فورية في المنظومة', 'عند وصول طلب من هاتف زبون تظهر نافذة فيها الطاولة والأصناف مع «إرسال للمطبخ» أو «رفض». الطلبات تظهر بالتتابع: الأول ثم الذي بعده بعد الانتهاء منه. عند الإرسال تظهر خيارات طابعات المطبخ وتتذكر المنظومة قسم كل صنف. (لا يعمل مع «القبول التلقائي»)', s.qrPopup, "Cfg.v('qrPopup',this.checked)")}
+      ${sw('إشعار «الطلب جاهز» للنادل', 'عندما يضغط المطبخ «جاهز» تظهر رسالة في المنظومة: «طاولة كذا — الطلب جاهز» ليذهب النادل لاستلامه', s.readyAlert !== false, "Cfg.v('readyAlert',this.checked)")}
+      <div class="flex items-center justify-between gap-3 py-2.5 text-xs text-slate-400"><span>أقسام الأصناف المحفوظة (طابعة كل صنف): <b class="num text-slate-200">${Object.keys(s.prnMemo || {}).length}</b></span><button class="btn-ghost text-xs" onclick="QrOrder.clearMemo()"><i class="fa-solid fa-eraser"></i> مسح الذاكرة</button></div>
       <div class="grid sm:grid-cols-2 gap-3 mt-3">
         <div><label class="lbl">رسالة ترحيب أعلى المنيو (اختياري)</label><input class="inp" maxlength="200" value="${esc(s.qrWelcome || '')}" placeholder="أهلاً بكم 👋" onchange="Cfg.v('qrWelcome',this.value)"></div>
         <div><label class="lbl">عنوان مخصص للرابط (اختياري)</label><input class="inp num" dir="ltr" value="${esc(s.qrBase || '')}" placeholder="http://192.168.1.10:47630" onchange="Cfg.v('qrBase',this.value.trim().replace(/\\/+$/,''));QrOrder.fill()"></div></div>
@@ -95,6 +99,7 @@ const QrOrder = {
       const fresh = p.filter(x => !this.seen.has(x.id)); fresh.forEach(x => this.seen.add(x.id));
       if (fresh.length) { try { beep(1180, .12); setTimeout(() => beep(1480, .14), 160); } catch (e) { /* silent */ } fresh.forEach(x => toast(x.kind === 'call' ? `🔔 طاولة ${x.tableName}: ${x.what === 'bill' ? 'تطلب الحساب' : 'تنادي النادل'}` : `🛎 طلب جديد من طاولة ${x.tableName} (${x.items.reduce((a, i) => a + i.qty, 0)} قطعة)`, 'info')); }
     }
+    try { this.popupTick(p); } catch (e) { console.error(e); }
     if (S().qrAuto && this.isHost()) p.filter(x => x.kind !== 'call' && !this.busy.has(x.id)).forEach(x => { this.busy.add(x.id); try { this.accept(x.id, true); } catch (e) { console.error(e); } });
     if (this._modal && document.body.contains(this._modal)) this.paint(); else this._modal = null;
   },
@@ -119,8 +124,40 @@ const QrOrder = {
       + (done.length ? `<div class="mt-5 text-xs text-slate-500 mb-1.5">آخر المعالجة</div>${done.map(x => { const s = st[x.status] || ['', '']; return `<div class="flex justify-between text-xs py-1 border-b border-slate-800"><span>${x.kind === 'call' ? (x.what === 'bill' ? '🧾 حساب' : '🛎 نداء') : '#' + (x.qno || '')} — طاولة ${esc(x.tableName)}${x.reason ? ` <span class="text-slate-500">(${esc(x.reason)})</span>` : ''}</span><span class="${s[1]}">${s[0]} · ${ago(x.at)}</span></div>`; }).join('')}` : '');
   },
 
+  /* ---------- نافذة الطلب الفوري (متتابعة) ---------- */
+  clearMemo() { S().prnMemo = {}; Store.save(); toast('مُسحت ذاكرة أقسام الأصناف', 'info'); if (typeof Cfg !== 'undefined' && App.view === 'settings') App.refresh(); },
+  popupTick(p) {
+    const s = S();
+    if (this._pop) {
+      const q = this.list().find(x => x.id === this._popId);
+      if (!document.body.contains(this._pop)) { this._pop = null; this._popId = null; }
+      else if (!q || q.status !== 'new' || !s.qrPopup) Modal.close(this._pop);   // قُبل/رُفض من جهاز آخر
+      else { const n = p.filter(x => x.kind !== 'call').length, e = $('[data-qn]', this._pop); if (e) e.textContent = n > 1 ? `بانتظارك ${n} طلبات — هذا أولها` : ''; }
+      return;
+    }
+    if (!s.qrPopup || !s.qrOn || s.qrAuto || !App.user || App.user.role === 'kitchen') return;
+    if (this._pickOpen || this._rejOpen) return;
+    const nxt = p.find(x => x.kind !== 'call' && !this._dismissed.has(x.id));
+    if (nxt) this.popup(nxt);
+  },
+  popup(q) {
+    const memo = S().prnMemo || {}, list = (typeof Printer !== 'undefined' ? Printer.kitchenList() : []), nm = k => k.label || ('طابعة ' + k.n);
+    const tag = i => { const n = memo[i.pid], k = n && list.find(x => x.n === n); return list.length > 1 && k ? ` <span class="chip bg-sky-500/15 text-sky-300 border-sky-500/30 text-[10px]"><i class="fa-solid fa-print"></i> ${esc(nm(k))}</span>` : ''; };
+    const m = Math.max(0, Math.round((Date.now() - (q.at || Date.now())) / 60000));
+    const html = `<div class="text-center mb-3"><div class="text-xs text-slate-400">${q.zone ? esc(q.zone) + ' · ' : ''}${m < 1 ? 'الآن' : 'قبل ' + m + ' د'}</div><div class="text-3xl text-white" style="font-weight:900">طاولة ${esc(q.tableName)}</div><div class="text-xs text-amber-300 mt-1" data-qn></div></div>
+      <div class="card p-3 mb-3 space-y-1.5">${q.items.map(i => `<div class="flex gap-2 text-base" style="align-items:baseline"><b class="num text-emerald-300 w-9">${i.qty}×</b><span class="flex-1">${esc(i.name)}${i.note ? `<span class="block text-xs text-amber-300">» ${esc(i.note)}</span>` : ''}</span>${tag(i)}</div>`).join('')}</div>
+      ${q.note ? `<div class="text-sm text-amber-300 bg-amber-500/10 rounded-lg p-2 mb-3">ملاحظة الزبون: ${esc(q.note)}</div>` : ''}
+      <div class="flex gap-2"><button class="btn-success flex-1 py-3 text-base" data-send><i class="fa-solid fa-fire-burner"></i> إرسال للمطبخ</button><button class="btn-ghost py-3 text-rose-300 px-5" data-rej><i class="fa-solid fa-xmark"></i> رفض</button></div>
+      <p class="text-[11px] text-slate-500 text-center mt-2">إغلاق النافذة (✕) يُبقي الطلب في جرس «طلبات الزبائن» بلا قبول ولا رفض</p>`;
+    this._popId = q.id; this._popHandled = false;
+    const w = this._pop = Modal.open(html, { title: 'طلب جديد من الزبون', icon: 'fa-bell-concierge', size: 'max-w-lg', sticky: true,
+      onClose: () => { this._pop = null; this._popId = null; if (!this._popHandled) this._dismissed.add(q.id); this._popHandled = false; } });
+    $('[data-send]', w).onclick = () => { this._popHandled = true; Modal.close(w); this.accept(q.id, false, true); setTimeout(() => this.tick(), 300); };
+    $('[data-rej]', w).onclick = () => { this._popHandled = true; Modal.close(w); this.reject(q.id); };
+  },
+
   /* ---------- القبول والرفض ---------- */
-  accept(id, auto) {
+  accept(id, auto, popup) {
     const q = this.list().find(x => x.id === id); if (!q || q.status !== 'new') return false;
     const by = (App.user && App.user.name) || (auto ? 'تلقائي' : '');
     if (q.kind === 'call') { q.status = 'done'; q.by = by; q.doneAt = Date.now(); Store.save(); this.tick(); return true; }
@@ -132,7 +169,7 @@ const QrOrder = {
         const note = l.note || '';
         const ex = o.items.find(i => i.pid === l.pid && (i.note || '') === note && i.price === l.price && (i.sent || 0) >= i.qty);
         if (ex) { ex.qty += l.qty; ex.sent = ex.qty; } else o.items.push({ pid: l.pid, name: l.name, price: l.price, cost: p ? unitCost(p) : 0, qty: l.qty, note, sent: l.qty, kitchen: l.kitchen !== false });
-        if (l.kitchen !== false) t.push({ name: l.name, qty: l.qty, note });
+        if (l.kitchen !== false) t.push({ name: l.name, qty: l.qty, note, pid: l.pid });
       }
       return t;
     };
@@ -144,7 +181,12 @@ const QrOrder = {
     if (tItems.length) {
       const t = { id: q.id, orderId: o.id, label: orderLabel(o), type: 'dine', dailyNo: o.dailyNo, items: tItems, note: q.note || '', at: Date.now(), done: false, user: by, src: 'qr' };
       DB.tickets.unshift(t); if (DB.tickets.length > 500) DB.tickets.length = 500;
-      if (S().kitchenPrint !== false && Printer.kitchenList().length) { try { Printer.kitchen(t); } catch (e) { /* toast shown by printer */ } }
+      if (S().kitchenPrint !== false && Printer.kitchenList().length) {
+        // من النافذة الفورية وبأكثر من طابعة: تظهر خيارات الطابعات (الأصناف موزّعة مسبقاً حسب ما تعلّمته المنظومة)
+        const ask = !!popup && Printer.kitchenList().length > 1 && typeof PRN === 'function' && !!PRN();
+        if (ask) { this._pickOpen = true; setTimeout(() => { if (this._pickOpen && !Modal.stack.some(m => m.wrap.querySelector('.kp'))) this._pickOpen = false; }, 2500); }
+        try { Printer.kitchen(t, ask ? { qrAsk: true, after: () => { this._pickOpen = false; } } : undefined); } catch (e) { this._pickOpen = false; /* toast shown by printer */ }
+      }
     } else q.noKitchen = true;
     q.status = 'accepted'; q.by = by; q.acceptedAt = Date.now(); Store.save();
     if (!auto) toast(`قُبل طلب طاولة ${q.tableName} وأُرسل للمطبخ`, 'success');
@@ -155,9 +197,44 @@ const QrOrder = {
     const q = this.list().find(x => x.id === id); if (!q || q.status !== 'new') return;
     const reasons = ['نفدت الكمية', 'المطبخ مشغول حالياً', 'أرسل طلبك للنادل من فضلك', 'الصنف غير متاح'];
     const w = Modal.open(`<p class="text-sm text-slate-300 mb-3">سبب الرفض (يظهر للزبون على هاتفه):</p><div class="flex flex-wrap gap-2 mb-3">${reasons.map(r => `<button class="btn-ghost text-xs" data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>
-      <input class="inp" data-reason maxlength="120" placeholder="أو اكتب سبباً…"><div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-danger" data-ok>رفض الطلب</button></div>`, { title: 'رفض طلب طاولة ' + q.tableName, icon: 'fa-xmark', size: 'max-w-md' });
+      <input class="inp" data-reason maxlength="120" placeholder="أو اكتب سبباً…"><div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-danger" data-ok>رفض الطلب</button></div>`, { title: 'رفض طلب طاولة ' + q.tableName, icon: 'fa-xmark', size: 'max-w-md', onClose: () => { this._rejOpen = false; } });
+    this._rejOpen = true;
     $$('[data-r]', w).forEach(b => b.onclick = () => { $('[data-reason]', w).value = b.dataset.r; });
     $('[data-ok]', w).onclick = () => { q.status = 'rejected'; q.reason = $('[data-reason]', w).value.trim() || 'تعذّر قبول الطلب'; q.by = (App.user && App.user.name) || ''; Store.save(); Modal.close(w); this.tick(); toast('تم رفض الطلب', 'info'); };
   }
 };
 setInterval(() => { try { QrOrder.tick(); } catch (e) { /* ignore */ } }, 1500);
+
+
+/* ---------- المطبخ: وصول طلب جديد + إشعار «الطلب جاهز» للنادل ---------- */
+const Ready = {
+  seenNew: null, seenReady: null,
+  box() { let b = document.getElementById('readyBox'); if (!b) { b = document.createElement('div'); b.id = 'readyBox'; b.style.cssText = 'position:fixed;top:68px;left:50%;transform:translateX(-50%);z-index:70;width:380px;max-width:94vw;display:flex;flex-direction:column;gap:8px;pointer-events:none'; document.body.appendChild(b); } return b; },
+  ack(id) { const t = (DB.tickets || []).find(x => x.id === id); if (!t) return; t.ack = true; t.ackBy = (App.user && App.user.name) || ''; t.ackAt = Date.now(); Store.save(); this.tick(); },
+  tick() {
+    if (typeof DB === 'undefined' || !DB || !App.user) { const b = document.getElementById('readyBox'); if (b) b.innerHTML = ''; return; }
+    const tk = Array.isArray(DB.tickets) ? DB.tickets : [];
+    // شاشة المطبخ: طلب جديد → صوت وتحديث فوري
+    const open = tk.filter(t => !t.done).map(t => t.id), sig = open.join(',');
+    if (this.seenNew === null) this.seenNew = new Set(open);
+    else {
+      const fresh = open.filter(id => !this.seenNew.has(id)); fresh.forEach(id => this.seenNew.add(id));
+      if (App.view === 'kitchen' && (fresh.length || sig !== this._sig)) { if (fresh.length) { try { beep(1000, .12); setTimeout(() => beep(1300, .12), 150); } catch (e) { /* silent */ } } try { App.refresh(); } catch (e) { /* ignore */ } }
+    }
+    this._sig = sig;
+    // إشعار الجاهز (لغير مستخدم المطبخ)
+    const box = this.box();
+    if (App.isKitchen() || S().readyAlert === false) { box.innerHTML = ''; return; }
+    const ready = tk.filter(t => t.done && t.readyAt && !t.ack && Date.now() - t.readyAt < 6 * 3600 * 1000).sort((a, b) => a.readyAt - b.readyAt);
+    if (this.seenReady === null) this.seenReady = new Set(ready.map(t => t.id));
+    else {
+      const fresh = ready.filter(t => !this.seenReady.has(t.id)); fresh.forEach(t => this.seenReady.add(t.id));
+      if (fresh.length) { try { beep(880, .15); setTimeout(() => beep(1175, .15), 180); setTimeout(() => beep(1568, .2), 360); } catch (e) { /* silent */ } }
+    }
+    const html = ready.map(t => `<div class="card p-3 bg-emerald-500/10" style="pointer-events:auto;border:2px solid #10b981;box-shadow:0 8px 24px rgba(0,0,0,.45)" data-rid="${esc(t.id)}"><div class="flex items-center gap-2 mb-1"><i class="fa-solid fa-bell-concierge text-emerald-300"></i><b class="text-base">${esc(t.label || '')} — الطلب جاهز</b></div>
+      <div class="text-xs text-slate-300 mb-2 leading-relaxed">${t.items.slice(0, 4).map(i => `${i.qty}× ${esc(i.name)}`).join('، ')}${t.items.length > 4 ? ' …' : ''}</div>
+      <button class="btn-success w-full py-1.5 text-sm" data-ack="${esc(t.id)}"><i class="fa-solid fa-check"></i> تم الاستلام</button></div>`).join('');
+    if (box._h !== html) { box._h = html; box.innerHTML = html; $$('[data-ack]', box).forEach(b => b.onclick = () => this.ack(b.dataset.ack)); }
+  }
+};
+setInterval(() => { try { Ready.tick(); } catch (e) { /* ignore */ } }, 1500);
