@@ -20,6 +20,7 @@ for k in full demo; do
   sed -i "s/(14 يوماً)/(7 أيام)/" "$W/$k/DalalaRestaurant.ps1"
   python3 "$REPO/webview2/tools/patch_taskbar.py" "$W/$k/DalalaRestaurant.ps1" "$W/$k/DalalaRestaurant.ps1" || exit 1   # أيقونة شريط المهام = أيقونة المنظومة
   cp "$REPO/index.html" "$W/$k/web/index.html"; cp "$REPO/assets/sync.js" "$REPO/assets/qrcode.js" "$REPO/assets/qrorder.js" "$W/$k/web/assets/"; mkdir -p "$W/$k/web/qr"; cp "$REPO/qr/index.html" "$W/$k/web/qr/index.html"
+  [ -f "$REPO/waiter/index.html" ] && cp "$REPO/waiter/index.html" "$W/$k/web/waiter/index.html"
   python3 "$REPO/webview2/tools/make_manifest_r.py" "$W/$k" "$KEY"
 done
 cd "$REPO/webview2/nsis"
