@@ -231,7 +231,7 @@ const Ready = {
       const fresh = ready.filter(t => !this.seenReady.has(t.id)); fresh.forEach(t => this.seenReady.add(t.id));
       if (fresh.length) { try { beep(880, .15); setTimeout(() => beep(1175, .15), 180); setTimeout(() => beep(1568, .2), 360); } catch (e) { /* silent */ } }
     }
-    const html = ready.map(t => `<div class="card p-3 bg-emerald-500/10" style="pointer-events:auto;border:2px solid #10b981;box-shadow:0 8px 24px rgba(0,0,0,.45)" data-rid="${esc(t.id)}"><div class="flex items-center gap-2 mb-1"><i class="fa-solid fa-bell-concierge text-emerald-300"></i><b class="text-base">${esc(t.label || '')} — الطلب جاهز</b></div>
+    const html = ready.map(t => `<div class="card p-3" style="pointer-events:auto;background-color:rgb(var(--sl-900));background-image:linear-gradient(rgba(16,185,129,.16),rgba(16,185,129,.16));border:2px solid #10b981;box-shadow:0 8px 24px rgba(0,0,0,.45)" data-rid="${esc(t.id)}"><div class="flex items-center gap-2 mb-1"><i class="fa-solid fa-bell-concierge text-emerald-300"></i><b class="text-base">${esc(t.label || '')} — الطلب جاهز</b></div>
       <div class="text-xs text-slate-300 mb-2 leading-relaxed">${t.items.slice(0, 4).map(i => `${i.qty}× ${esc(i.name)}`).join('، ')}${t.items.length > 4 ? ' …' : ''}</div>
       <button class="btn-success w-full py-1.5 text-sm" data-ack="${esc(t.id)}"><i class="fa-solid fa-check"></i> تم الاستلام</button></div>`).join('');
     if (box._h !== html) { box._h = html; box.innerHTML = html; $$('[data-ack]', box).forEach(b => b.onclick = () => this.ack(b.dataset.ack)); }
