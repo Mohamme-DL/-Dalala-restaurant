@@ -1032,7 +1032,7 @@ const POS = {
   cur: null, cat: 'all', tendered: '',
 
   blank(type) {
-    return { id: null, type: isQuick() ? 'take' : (type || (this.cur ? this.cur.type : 'dine')), tableId: null, items: [], discount: { type: 'pct', value: 0 }, customer: { name: '', phone: '', address: '' }, deliveryFee: S().deliveryFee, note: '', createdAt: null, dailyNo: null };
+    return { id: null, type: isQuick() ? 'take' : (type || (this.cur ? this.cur.type : 'dine')), tableId: null, items: [], discount: { type: 'pct', value: 0 }, customer: { name: '', phone: '', city: '', address: '' }, deliveryFee: S().deliveryFee, note: '', createdAt: null, dailyNo: null };
   },
   ensureCur() { if (!this.cur) this.cur = this.blank('dine'); },
   /** شريط الطلبات المفتوحة: انتقال سريع بين الطاولات والطلبات */
@@ -1526,6 +1526,7 @@ const POS = {
       <div class="space-y-3">
         <div><label class="lbl">رقم الهاتف</label><input class="inp num" inputmode="tel" value="${esc(c.phone)}" data-ph placeholder="09xxxxxxxx"><div data-sug class="mt-1"></div></div>
         <div><label class="lbl">اسم الزبون</label><input class="inp" value="${esc(c.name)}" data-nm></div>
+        <div><label class="lbl">المدينة</label><input class="inp" value="${esc(c.city || '')}" data-ct></div>
         <div><label class="lbl">العنوان ${this.cur.type === 'delivery' ? '' : '(للتوصيل)'}</label><textarea class="inp" rows="2" data-ad>${esc(c.address)}</textarea></div>
       </div>
       <div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary" data-ok>حفظ</button></div>`,
@@ -1536,9 +1537,9 @@ const POS = {
       const seen = {}, list = [];
       for (const o of DB.orders) { if (o.customer && o.customer.phone && o.customer.phone.includes(q) && !seen[o.customer.phone]) { seen[o.customer.phone] = 1; list.push(o.customer); if (list.length > 4) break; } }
       $('[data-sug]', w).innerHTML = list.map((x, i) => `<button class="chip bg-violet-500/15 border-violet-500/30 text-violet-200 ml-1 mb-1" data-i="${i}">${esc(x.phone)} — ${esc(x.name)}</button>`).join('');
-      $$('[data-i]', w).forEach(b => b.onclick = () => { const x = list[b.dataset.i]; ph.value = x.phone; $('[data-nm]', w).value = x.name; $('[data-ad]', w).value = x.address || ''; $('[data-sug]', w).innerHTML = ''; });
+      $$('[data-i]', w).forEach(b => b.onclick = () => { const x = list[b.dataset.i]; ph.value = x.phone; $('[data-nm]', w).value = x.name; $('[data-ct]', w).value = x.city || ''; $('[data-ad]', w).value = x.address || ''; $('[data-sug]', w).innerHTML = ''; });
     };
-    $('[data-ok]', w).onclick = () => { this.cur.customer = { phone: ph.value.trim(), name: $('[data-nm]', w).value.trim(), address: $('[data-ad]', w).value.trim() }; Modal.close(); this.renderOrder(); };
+    $('[data-ok]', w).onclick = () => { this.cur.customer = { phone: ph.value.trim(), name: $('[data-nm]', w).value.trim(), city: $('[data-ct]', w).value.trim(), address: $('[data-ad]', w).value.trim() }; Modal.close(); this.renderOrder(); };
   },
 
   pickTable(cb) {
@@ -2525,8 +2526,8 @@ const Debt = {
   q: '', showAll: false,
   accounts() {
     const m = new Map();
-    const acc = (c, at) => { const k = custKey(c); if (!k) return null; let a = m.get(k); if (!a) { a = { key: k, name: '', phone: '', address: '', credit: 0, paid: 0, last: 0, invs: [], pays: [] }; m.set(k, a); }
-      if (at >= a.last) { if (c.name) a.name = c.name; if (c.phone) a.phone = c.phone; if (c.address) a.address = c.address; a.last = at; } return a; };
+    const acc = (c, at) => { const k = custKey(c); if (!k) return null; let a = m.get(k); if (!a) { a = { key: k, name: '', phone: '', city: '', address: '', credit: 0, paid: 0, last: 0, invs: [], pays: [] }; m.set(k, a); }
+      if (at >= a.last) { if (c.name) a.name = c.name; if (c.phone) a.phone = c.phone; if (c.city) a.city = c.city; if (c.address) a.address = c.address; a.last = at; } return a; };
     DB.orders.forEach(o => { const cr = o.status === 'paid' && o.pay && +o.pay.credit; if (!cr) return; const a = acc(o.customer, o.date); if (a) { a.credit += cr; a.invs.push(o); } });
     (DB.debtPays || []).forEach(x => { const a = acc({ name: x.name, phone: x.phone }, x.date); if (a) { if (!x.voided) a.paid += +x.amount || 0; a.pays.push(x); } });
     return [...m.values()].map(a => Object.assign(a, { credit: round(a.credit), paid: round(a.paid), balance: round(a.credit - a.paid) }));
@@ -2560,6 +2561,27 @@ const Debt = {
         res(true);
       };
     });
+  },
+  /** تعديل بيانات الزبون (الاسم/الهاتف/المدينة/العنوان) في كل فواتيره وتحصيلاته؛ تغيير الهاتف ينقل حسابه كاملاً إلى الرقم الجديد */
+  edit(key) {
+    const a = this.account(key); if (!a) return;
+    const w = Modal.open(`<div class="space-y-3">
+      <div><label class="lbl">اسم الزبون *</label><input class="inp" value="${esc(a.name)}" data-nm autofocus></div>
+      <div><label class="lbl">رقم الهاتف</label><input class="inp num" inputmode="tel" value="${esc(a.phone)}" data-ph placeholder="09xxxxxxxx"></div>
+      <div><label class="lbl">المدينة</label><input class="inp" value="${esc(a.city || '')}" data-ct></div>
+      <div><label class="lbl">العنوان</label><textarea class="inp" rows="2" data-ad>${esc(a.address || '')}</textarea></div>
+      <p class="text-[11px] text-slate-500">يُطبَّق التعديل على فواتير هذا الزبون وتحصيلاته السابقة، ولا يتغيّر أي مبلغ.</p></div>
+      <div class="flex gap-2 justify-end mt-5"><button class="btn-ghost" data-close>إلغاء</button><button class="btn-primary" data-ok><i class="fa-solid fa-check"></i> حفظ</button></div>`,
+      { title: 'تعديل بيانات الزبون', icon: 'fa-user-pen', size: 'max-w-md' });
+    $('[data-ok]', w).onclick = async () => {
+      const nm = $('[data-nm]', w).value.trim(), ph = $('[data-ph]', w).value.trim(), ct = $('[data-ct]', w).value.trim(), ad = $('[data-ad]', w).value.trim();
+      if (!nm) return toast('اكتب اسم الزبون', 'error');
+      const nk = custKey({ name: nm, phone: ph });
+      if (nk !== key && this.accounts().some(x => x.key === nk) && !(await confirmBox('يوجد زبون آخر بنفس الهاتف/الاسم. سيُدمج حساب «' + esc(a.name) + '» معه ويصبحان حساباً واحداً. متابعة؟'))) return;
+      DB.orders.forEach(o => { if (o.customer && custKey(o.customer) === key) Object.assign(o.customer, { name: nm, phone: ph, city: ct, address: ad }); });
+      (DB.debtPays || []).forEach(x => { if (custKey({ name: x.name, phone: x.phone }) === key) { x.name = nm; x.phone = ph; if (x.key) x.key = nk; } });
+      Store.save(); Modal.close(); toast('تم تعديل بيانات الزبون', 'success'); App.refresh();
+    };
   },
   async collect(key) {
     const a = this.account(key); if (!a) return;
@@ -2639,8 +2661,8 @@ VIEWS.debts = (el) => {
     <div class="flex flex-wrap gap-2 items-center mb-3"><input id="debtQ" class="inp w-64 py-1.5 text-xs" placeholder="بحث بالاسم أو الهاتف" value="${esc(Debt.q)}" oninput="Debt.q=this.value;clearTimeout(Debt._t);Debt._t=setTimeout(()=>{App.refresh();const i=$('#debtQ');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)">
       <label class="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" ${Debt.showAll ? 'checked' : ''} onchange="Debt.showAll=this.checked;App.refresh()"> إظهار الحسابات المسددة</label></div>
     <div class="card overflow-auto"><table class="tbl"><thead><tr><th>الزبون</th><th>الهاتف</th><th>إجمالي الآجل</th><th>المُحصَّل</th><th>المتبقي</th><th>آخر حركة</th><th></th></tr></thead><tbody>
-    ${l.map(a => `<tr><td class="font-bold">${esc(a.name)}</td><td class="num text-xs">${esc(a.phone)}</td><td class="num">${money(a.credit)}</td><td class="num text-emerald-400">${money(a.paid)}</td><td class="num font-bold ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${Debt.balHtml(a)}</td><td class="num text-xs">${fmtDT(a.last)}</td>
-      <td class="whitespace-nowrap"><button class="btn-success text-xs py-1" onclick="Debt.collect('${a.key}')"><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button> <button class="btn-ghost text-xs py-1" onclick="Debt.statement('${a.key}')"><i class="fa-solid fa-file-invoice"></i> كشف حساب</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-10">لا توجد ديون — للبيع بالآجل اضغط «آجل» في شاشة البيع، أو فعّل «آجل» في الدفع المختلط لتسجيل الباقي ديناً</td></tr>'}
+    ${l.map(a => `<tr><td class="font-bold">${esc(a.name)}${a.city ? `<div class="text-[11px] font-normal text-slate-400"><i class="fa-solid fa-location-dot"></i> ${esc(a.city)}</div>` : ''}</td><td class="num text-xs">${esc(a.phone)}</td><td class="num">${money(a.credit)}</td><td class="num text-emerald-400">${money(a.paid)}</td><td class="num font-bold ${a.balance > 0 ? 'text-amber-300' : 'text-emerald-400'}">${Debt.balHtml(a)}</td><td class="num text-xs">${fmtDT(a.last)}</td>
+      <td class="whitespace-nowrap"><button class="btn-success text-xs py-1" onclick="Debt.collect('${a.key}')"><i class="fa-solid fa-hand-holding-dollar"></i> تحصيل</button> <button class="btn-ghost text-xs py-1" onclick="Debt.statement('${a.key}')"><i class="fa-solid fa-file-invoice"></i> كشف حساب</button> <button class="btn-ghost text-xs py-1" onclick="Debt.edit('${a.key}')"><i class="fa-solid fa-pen"></i> تعديل</button></td></tr>`).join('') || '<tr><td colspan="7" class="text-center text-slate-500 py-10">لا توجد ديون — للبيع بالآجل اضغط «آجل» في شاشة البيع، أو فعّل «آجل» في الدفع المختلط لتسجيل الباقي ديناً</td></tr>'}
     </tbody></table></div>`;
 };
 /* ---------------- Raw materials, recipes, purchases ---------------- */
