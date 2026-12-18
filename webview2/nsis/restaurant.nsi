@@ -1,7 +1,7 @@
 Unicode true
 !define APP "منظومة دلالة للمطاعم والمقاهي"
 !ifndef VER
- !define VER "1.9.5"
+ !define VER "1.9.6"
 !endif
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\DalalaRestaurant"
 !ifndef SRC
