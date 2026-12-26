@@ -187,6 +187,12 @@ ipcMain.handle('print:html', async (e, html, o = {}) => {
 /* automatic backups: <userData>/backups/<name>.json, daily ones kept for 30 days */
 const BK_DIR = () => path.join(app.getPath('userData'), 'backups');
 const bkName = n => String(n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80);
+let mailer = null;
+const mail = () => mailer || (mailer = require('./mailbk').create(app.getPath('userData'), require('electron').safeStorage));
+ipcMain.handle('bk:mailInfo', e => fromMain(e) ? mail().info() : null);
+ipcMain.handle('bk:mailSet', (e, o) => fromMain(e) ? mail().set(o) : null);
+ipcMain.handle('bk:mailNow', e => fromMain(e) ? mail().now() : null);
+ipcMain.handle('bk:mailOff', e => fromMain(e) ? mail().off() : null);
 ipcMain.handle('bk:save', (e, name, json) => {
   if (!fromMain(e)) return false; const n = bkName(name); if (!n || typeof json !== 'string' || json.length > 300 * 1024 * 1024) return false;
   try {
@@ -194,6 +200,7 @@ ipcMain.handle('bk:save', (e, name, json) => {
     const all = fs.readdirSync(BK_DIR()).filter(x => x.endsWith('.json')).map(x => ({ x, t: fs.statSync(path.join(BK_DIR(), x)).mtimeMs })).sort((a, b) => b.t - a.t);
     all.filter(o => o.x.startsWith('auto-')).slice(30).forEach(o => fs.rmSync(path.join(BK_DIR(), o.x), { force: true }));
     all.filter(o => !o.x.startsWith('auto-')).slice(40).forEach(o => fs.rmSync(path.join(BK_DIR(), o.x), { force: true }));
+    if (n.startsWith('auto-')) { try { mail().daily(f); } catch (err) { /* mail never breaks the backup */ } }
     return true;
   } catch (err) { return false; }
 });

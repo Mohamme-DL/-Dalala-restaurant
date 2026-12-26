@@ -187,10 +187,387 @@ function global:Save-Backup([string]$Name, [string]$Json) {
         $all = @(Get-ChildItem -LiteralPath $dir -Filter '*.json' | Sort-Object LastWriteTime -Descending)
         @($all | Where-Object { $_.Name -like 'auto-*' } | Select-Object -Skip 30) | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
         @($all | Where-Object { $_.Name -notlike 'auto-*' } | Select-Object -Skip 40) | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+        if ($n -like 'auto-*') { try { Invoke-MailBackupDaily $f } catch { Write-AppError 'mail backup' ($_ | Out-String) } }
         return $true
     } catch { Write-AppError 'backup save' ($_ | Out-String); return $false }
 }
 
+
+# ===================== نسخة احتياطية يومية بالبريد (إعداد خاص بهذا الجهاز) =====================
+$global:MailCs = @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace DalalaMail
+{
+    // تخزين إعدادات المراسلة: ملف نصي key=value (القيمة مُرمَّزة)، وكلمة مرور البريد مشفّرة بـ DPAPI على مستوى الجهاز.
+    public static class Store
+    {
+        public static Dictionary<string, string> Load(string path)
+        {
+            var d = new Dictionary<string, string>();
+            try
+            {
+                if (!File.Exists(path)) return d;
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    int i = line.IndexOf('=');
+                    if (i <= 0) continue;
+                    d[line.Substring(0, i)] = Uri.UnescapeDataString(line.Substring(i + 1));
+                }
+            }
+            catch { }
+            return d;
+        }
+
+        public static void Save(string path, Dictionary<string, string> d)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            var sb = new StringBuilder();
+            foreach (var kv in d) sb.Append(kv.Key).Append('=').Append(Uri.EscapeDataString(kv.Value ?? "")).Append("\r\n");
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path);
+        }
+
+        static readonly byte[] Entropy = Encoding.UTF8.GetBytes("DalalaRest.Mail");
+
+        // يعيد "dp:" + base64 للنص المشفّر. إن تعذّرت DPAPI (غير ويندوز) تُستخدم صيغة "b64:" لأغراض الاختبار فقط.
+        public static string Protect(string plain)
+        {
+            if (string.IsNullOrEmpty(plain)) return "";
+            byte[] raw = Encoding.UTF8.GetBytes(plain);
+            try
+            {
+                byte[] enc = ProtectedData.Protect(raw, Entropy, DataProtectionScope.LocalMachine);
+                return "dp:" + Convert.ToBase64String(enc);
+            }
+            catch
+            {
+                return "b64:" + Convert.ToBase64String(raw);
+            }
+        }
+
+        public static string Unprotect(string stored)
+        {
+            if (string.IsNullOrEmpty(stored)) return "";
+            try
+            {
+                if (stored.StartsWith("dp:"))
+                {
+                    byte[] dec = ProtectedData.Unprotect(Convert.FromBase64String(stored.Substring(3)), Entropy, DataProtectionScope.LocalMachine);
+                    return Encoding.UTF8.GetString(dec);
+                }
+                if (stored.StartsWith("b64:")) return Encoding.UTF8.GetString(Convert.FromBase64String(stored.Substring(4)));
+            }
+            catch { }
+            return "";
+        }
+    }
+
+// عميل SMTP مبسّط: SSL مباشر (465) أو STARTTLS (587) أو بدون تشفير، مع AUTH LOGIN. النص UTF-8.
+    public static class Mailer
+    {
+        const int TlsAny = 3072 | 768 | 192; // Tls12 | Tls11 | Tls
+        public static bool AcceptAnyCert = false; // خادم بشهادة غير موثوقة (اختياري من الإعدادات)
+
+        sealed class Conn : IDisposable
+        {
+            public Stream S;
+            public StreamReader R;
+            TcpClient tcp;
+            string host;
+            int timeout;
+
+            public Conn(string host, int port, int timeoutMs)
+            {
+                this.host = host; this.timeout = timeoutMs;
+                tcp = new TcpClient();
+                IAsyncResult ar = tcp.BeginConnect(host, port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(timeoutMs)) { try { tcp.Close(); } catch { } throw new Exception("انتهت مهلة الاتصال بخادم البريد (" + host + ":" + port + ").");
+                }
+                tcp.EndConnect(ar);
+                tcp.ReceiveTimeout = timeoutMs; tcp.SendTimeout = timeoutMs;
+                S = tcp.GetStream();
+                Reset();
+            }
+
+            void Reset() { R = new StreamReader(S, new UTF8Encoding(false)); }
+
+            public void StartTls()
+            {
+                RemoteCertificateValidationCallback cb = null;
+                if (AcceptAnyCert) cb = delegate { return true; };
+                var ss = new SslStream(S, false, cb);
+                ss.AuthenticateAsClient(host, null, (System.Security.Authentication.SslProtocols)TlsAny, false);
+                S = ss; Reset();
+            }
+
+            public string Read(int expect)
+            {
+                var all = new StringBuilder();
+                string line; string code = "";
+                while ((line = R.ReadLine()) != null)
+                {
+                    all.AppendLine(line);
+                    if (line.Length >= 3) code = line.Substring(0, 3);
+                    if (line.Length < 4 || line[3] != '-') break;
+                }
+                if (line == null && code == "") throw new Exception("أغلق خادم البريد الاتصال.");
+                if (expect > 0 && code != expect.ToString()) throw new Exception("ردّ خادم البريد: " + all.ToString().Trim());
+                return all.ToString();
+            }
+
+            public string Cmd(string c, int expect)
+            {
+                byte[] b = Encoding.UTF8.GetBytes(c + "\r\n");
+                S.Write(b, 0, b.Length); S.Flush();
+                return Read(expect);
+            }
+
+            public void Dispose() { try { tcp.Close(); } catch { } }
+        }
+
+        static string B64(string s) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(s)); }
+
+        static string Hdr(string s)
+        {
+            bool ascii = true;
+            foreach (char ch in s) if (ch > 126 || ch < 32) { ascii = false; break; }
+            return ascii ? s : "=?UTF-8?B?" + B64(s) + "?=";
+        }
+
+        static string Wrap76(string b64)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < b64.Length; i += 76) sb.Append(b64.Substring(i, Math.Min(76, b64.Length - i))).Append("\r\n");
+            return sb.ToString();
+        }
+
+        static string Addr(string a)
+        {
+            a = (a ?? "").Trim();
+            int l = a.IndexOf('<'), r = a.IndexOf('>');
+            if (l >= 0 && r > l) a = a.Substring(l + 1, r - l - 1);
+            return a.Trim();
+        }
+
+        // security: none | ssl | starttls
+        public static void Send(string host, int port, string security, string user, string pass,
+            string fromName, string fromEmail, string toList, string subject, string body, int timeoutMs)
+        {
+            Send(host, port, security, user, pass, fromName, fromEmail, toList, subject, body, timeoutMs, null, null);
+        }
+
+        public static void Send(string host, int port, string security, string user, string pass,
+            string fromName, string fromEmail, string toList, string subject, string body, int timeoutMs, string attachName, byte[] attach)
+        {
+            if (string.IsNullOrEmpty(host)) throw new Exception("لم يُحدَّد خادم البريد (SMTP) في إعدادات النسخ بالبريد.");
+            string from = Addr(fromEmail);
+            if (from.IndexOf('@') < 1) throw new Exception("بريد المُرسِل غير صحيح في إعدادات النسخ بالبريد.");
+            var rcpts = new List<string>();
+            foreach (string t in (toList ?? "").Split(new[] { ',', ';', ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string a = Addr(t);
+                if (a.IndexOf('@') > 0 && a.IndexOf('.', a.IndexOf('@')) > 0) rcpts.Add(a);
+            }
+            if (rcpts.Count == 0) throw new Exception("عنوان المستلم غير صحيح.");
+            if (timeoutMs < 5000) timeoutMs = 30000;
+
+            using (var c = new Conn(host, port, timeoutMs))
+            {
+                if (security == "ssl") c.StartTls();
+                c.Read(220);
+                string me = "dalala-restaurant";
+                c.Cmd("EHLO " + me, 250);
+                if (security == "starttls")
+                {
+                    c.Cmd("STARTTLS", 220);
+                    c.StartTls();
+                    c.Cmd("EHLO " + me, 250);
+                }
+                if (!string.IsNullOrEmpty(user))
+                {
+                    c.Cmd("AUTH LOGIN", 334);
+                    c.Cmd(B64(user), 334);
+                    try { c.Cmd(B64(pass ?? ""), 235); }
+                    catch (Exception ex) { throw new Exception("فشل تسجيل الدخول إلى البريد. المستخدم: " + user + " — طول كلمة المرور المستخدمة: " + (pass ?? "").Length + " (كلمة مرور تطبيق Gmail = 16 حرفاً). " + ex.Message); }
+                }
+                c.Cmd("MAIL FROM:<" + from + ">", 250);
+                int okR = 0; string lastR = "";
+                foreach (string r in rcpts)
+                {
+                    lastR = c.Cmd("RCPT TO:<" + r + ">", 0);
+                    if (lastR.StartsWith("250") || lastR.StartsWith("251")) okR++;
+                }
+                if (okR == 0) throw new Exception("رفض الخادم عنوان المستلم: " + lastR.Trim());
+                c.Cmd("DATA", 354);
+
+                var m = new StringBuilder();
+                m.Append("From: ").Append(string.IsNullOrEmpty(fromName) ? "" : Hdr(fromName) + " ").Append("<").Append(from).Append(">\r\n");
+                m.Append("To: ").Append(string.Join(", ", rcpts.ToArray())).Append("\r\n");
+                m.Append("Subject: ").Append(Hdr(subject ?? "")).Append("\r\n");
+                m.Append("Date: ").Append(DateTime.Now.ToString("ddd, dd MMM yyyy HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)).Append(" ").Append(TzOffset()).Append("\r\n");
+                m.Append("MIME-Version: 1.0\r\n");
+                string boundary = "dalala-" + Guid.NewGuid().ToString("N");
+                if (attach != null)
+                {
+                    m.Append("Content-Type: multipart/mixed; boundary=\"").Append(boundary).Append("\"\r\n\r\n");
+                    m.Append("--").Append(boundary).Append("\r\n");
+                }
+                m.Append("Content-Type: text/plain; charset=utf-8\r\n");
+                m.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+                m.Append(Wrap76(B64((body ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n"))));
+                if (attach != null)
+                {
+                    m.Append("--").Append(boundary).Append("\r\n");
+                    m.Append("Content-Type: application/gzip; name=\"").Append(attachName).Append("\"\r\n");
+                    m.Append("Content-Disposition: attachment; filename=\"").Append(attachName).Append("\"\r\n");
+                    m.Append("Content-Transfer-Encoding: base64\r\n\r\n");
+                    m.Append(Wrap76(Convert.ToBase64String(attach)));
+                    m.Append("--").Append(boundary).Append("--\r\n");
+                }
+                m.Append("\r\n.\r\n");
+                byte[] bytes = Encoding.UTF8.GetBytes(m.ToString());
+                c.S.Write(bytes, 0, bytes.Length); c.S.Flush();
+                c.Read(250);
+                try { c.Cmd("QUIT", 0); } catch { }
+            }
+        }
+
+        static string TzOffset()
+        {
+            TimeSpan o = TimeZone.CurrentTimeZone.GetUtcOffset(DateTime.Now);
+            return (o < TimeSpan.Zero ? "-" : "+") + Math.Abs(o.Hours).ToString("00") + Math.Abs(o.Minutes).ToString("00");
+        }
+    }
+
+// إرسال النسخة الاحتياطية بالبريد في خيط مستقل حتى لا تتجمد المنظومة مع الإنترنت الضعيف
+    public static class BackupSender
+    {
+        public const int MaxBytes = 18 * 1024 * 1024; // بعد الترميز تبقى تحت حد 25 ميجابايت
+        static volatile bool busy;
+        public static bool Busy { get { return busy; } }
+
+        public static bool Start(string host, int port, string security, string user, string pass, string fromName, string fromEmail,
+            string to, string subject, string body, string dataCopy, string attachName, string statusFile, string lastFile)
+        {
+            lock (typeof(BackupSender)) { if (busy) return false; busy = true; }
+            var t = new System.Threading.Thread(delegate()
+            {
+                try
+                {
+                    byte[] data;
+                    using (var ms = new MemoryStream())
+                    {
+                        using (var gz = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionMode.Compress, true))
+                        using (var f = File.OpenRead(dataCopy)) f.CopyTo(gz);
+                        data = ms.ToArray();
+                    }
+                    if (data.Length > MaxBytes) throw new Exception("حجم النسخة (" + (data.Length / 1048576) + " ميجابايت) أكبر من حد مرفقات البريد.");
+                    Mailer.Send(host, port, security, user, pass, fromName, fromEmail, to, subject, body, 180000, attachName, data);
+                    string now = DateTime.Now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                    File.WriteAllText(lastFile, now);
+                    File.WriteAllText(statusFile, "");
+                }
+                catch (Exception ex)
+                {
+                    Exception e = ex.InnerException ?? ex;
+                    try { File.WriteAllText(statusFile, e.Message, Encoding.UTF8); } catch { }
+                }
+                finally
+                {
+                    try { File.Delete(dataCopy); } catch { }
+                    busy = false;
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+            return true;
+        }
+    }
+}
+'@
+function global:Initialize-Mail {
+    if (-not ('DalalaMail.Mailer' -as [type])) { Add-Type -TypeDefinition $global:MailCs -ReferencedAssemblies @('System.Security.dll') }
+}
+function global:Get-MailFile([string]$Name) { Join-Path $global:DataDir $Name }
+function global:Read-MailText([string]$Name) {
+    try { $f = Get-MailFile $Name; if ([IO.File]::Exists($f)) { return ([IO.File]::ReadAllText($f, [Text.Encoding]::UTF8)).Trim() } } catch {}
+    return ''
+}
+function global:Get-MailConfig { Initialize-Mail; return [DalalaMail.Store]::Load((Get-MailFile 'mail-backup.ini')) }
+function global:Get-MailValue($d, [string]$k) { if ($d.ContainsKey($k)) { return [string]$d[$k] }; return '' }
+function global:Get-MailBackupInfo {
+    $d = Get-MailConfig
+    return @{ user = (Get-MailValue $d 'user'); to = (Get-MailValue $d 'to'); host = (Get-MailValue $d 'host'); port = (Get-MailValue $d 'port'); hasPass = [bool](Get-MailValue $d 'pass'); on = [bool](Get-MailValue $d 'to')
+        last = (Read-MailText 'mail-backup-last.txt'); error = (Read-MailText 'mail-backup-error.txt'); sending = [DalalaMail.BackupSender]::Busy }
+}
+function global:Start-MailBackup([string]$Source) {
+    $d = Get-MailConfig
+    $to = Get-MailValue $d 'to'; if (-not $to) { return }
+    if ([DalalaMail.BackupSender]::Busy) { return }
+    $pass = [DalalaMail.Store]::Unprotect((Get-MailValue $d 'pass'))
+    if (-not $pass) { [IO.File]::WriteAllText((Get-MailFile 'mail-backup-error.txt'), 'تعذرت قراءة كلمة المرور المحفوظة، أعد إدخالها.', [Text.Encoding]::UTF8); return }
+    $port = 587; [void][int]::TryParse((Get-MailValue $d 'port'), [ref]$port)
+    $security = 'starttls'; if ($port -eq 465) { $security = 'ssl' } elseif ($port -eq 25 -or (Get-MailValue $d 'host') -eq '127.0.0.1') { $security = 'none' }
+    $user = Get-MailValue $d 'user'; $store = Get-MailValue $d 'store'
+    $day = (Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+    $copy = Get-MailFile 'mail-backup-sending.json'; [IO.File]::Copy($Source, $copy, $true)
+    $body = "نسخة احتياطية من منظومة دلالة للمطاعم والمقاهي.`n`nللاستعادة: نزّل المرفق ثم من المنظومة: الإعدادات ← البيانات ← استعادة نسخة، واختر الملف كما هو.`nلا ترسل هذا الملف لأحد فهو يحوي بيانات محلك."
+    [void][DalalaMail.BackupSender]::Start((Get-MailValue $d 'host'), $port, $security, $user, $pass, $store, $user, $to, "نسخة احتياطية $day — $store", $body, $copy, "Dalala-Backup-$day.json.gz", (Get-MailFile 'mail-backup-error.txt'), (Get-MailFile 'mail-backup-last.txt'))
+}
+# تُستدعى مع النسخ التلقائي: ترسل مرة واحدة في اليوم، وتعيد المحاولة لاحقاً إن فشلت
+function global:Invoke-MailBackupDaily([string]$Source) {
+    if (-not [IO.File]::Exists((Get-MailFile 'mail-backup.ini'))) { return }
+    if ((Read-MailText 'mail-backup-last.txt').StartsWith((Get-Date).ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture))) { return }
+    Start-MailBackup $Source
+}
+function global:Get-LatestAutoBackup {
+    $f = @(Get-ChildItem -LiteralPath (Get-BackupDir) -Filter 'auto-*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending) | Select-Object -First 1
+    if ($f) { return $f.FullName }; return ''
+}
+function global:Set-MailBackup($A) {
+    $d = Get-MailConfig
+    $user = ([string]$A['user']).Trim(); $to = ([string]$A['to']).Trim(); if (-not $to) { $to = $user }
+    $rx = '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    if ($user -notmatch $rx -or $to -notmatch $rx) { return @{ fail = 'البريد الإلكتروني غير صحيح.' } }
+    $pass = ([string]$A['pass']) -replace '\s', ''
+    $stored = Get-MailValue $d 'pass'
+    if ($pass) { $stored = [DalalaMail.Store]::Protect($pass) } elseif ((Get-MailValue $d 'user') -ne $user) { $stored = '' }
+    if (-not $stored) { return @{ fail = 'أدخل كلمة مرور التطبيق.' } }
+    $hostName = ([string]$A['host']).Trim(); $port = ([string]$A['port']).Trim()
+    if (-not $hostName) {
+        $domain = $user.Split('@')[1].ToLowerInvariant()
+        if ($domain -match '^(gmail|googlemail)\.com$') { $hostName = 'smtp.gmail.com' } elseif ($domain -match '^(outlook|hotmail|live)\.') { $hostName = 'smtp-mail.outlook.com' } elseif ($domain -match '^yahoo\.') { $hostName = 'smtp.mail.yahoo.com' }
+        else { return @{ fail = 'اكتب خادم البريد (SMTP) لهذا النوع من العناوين.' } }
+    }
+    if (-not $port) { $port = '587' }
+    $c = New-Object 'System.Collections.Generic.Dictionary[string,string]'
+    $c['user'] = $user; $c['pass'] = $stored; $c['to'] = $to; $c['host'] = $hostName; $c['port'] = $port; $c['store'] = [string]$A['store']
+    [DalalaMail.Store]::Save((Get-MailFile 'mail-backup.ini'), $c)
+    Remove-Item -LiteralPath (Get-MailFile 'mail-backup-last.txt'), (Get-MailFile 'mail-backup-error.txt') -Force -ErrorAction SilentlyContinue
+    return (Invoke-UiMailBackupNow)
+}
+function global:Invoke-UiMailBackupNow {
+    $src = Get-LatestAutoBackup
+    if (-not $src) { return @{ fail = 'لا توجد نسخة بعد، أعد المحاولة بعد لحظات.' } }
+    Remove-Item -LiteralPath (Get-MailFile 'mail-backup-error.txt') -Force -ErrorAction SilentlyContinue
+    Start-MailBackup $src
+    return (Get-MailBackupInfo)
+}
+function global:Remove-MailBackup {
+    foreach ($n in 'mail-backup.ini', 'mail-backup-last.txt', 'mail-backup-error.txt') { Remove-Item -LiteralPath (Get-MailFile $n) -Force -ErrorAction SilentlyContinue }
+    return (Get-MailBackupInfo)
+}
 
 # ===================== الطباعة المباشرة (بدون نافذة) على طابعة محددة =====================
 $global:PrnQueue = [Collections.Queue]::new(); $global:PrnBusy = $false; $global:PrnJob = $null
@@ -384,6 +761,10 @@ function global:Invoke-HostCall([string]$Method, $Arg) {
             return $true
         }
         'prn.list' { return @(Get-PrinterList) }
+        'bk.mailInfo' { return (Get-MailBackupInfo) }
+        'bk.mailSet' { return (Set-MailBackup $Arg) }
+        'bk.mailNow' { return (Invoke-UiMailBackupNow) }
+        'bk.mailOff' { return (Remove-MailBackup) }
         'bk.save' { return (Save-Backup ([string]$Arg['name']) ([string]$Arg['json'])) }
         'bk.list' {
             $dir = Get-BackupDir; if (-not (Test-Path -LiteralPath $dir)) { return @() }
@@ -431,7 +812,7 @@ function global:Get-PageShim($Net) {
  function def(n, v) { Object.defineProperty(window, n, { value: Object.freeze(v), writable: false, configurable: false }); }
  def('dalalaDesktop', cfg.desktop);
  def('dalalaNet', { config: Object.freeze(cfg.net), info: function () { return call('net.info'); }, test: function (o) { return call('net.test', o); }, set: function (o) { return call('net.set', o); } });
- def('dalalaBackup', { save: function (n, j) { return call('bk.save', { name: n, json: j }); }, list: function () { return call('bk.list'); }, read: function (n) { return call('bk.read', { name: n }); }, open: function () { return call('bk.open'); } });
+ def('dalalaBackup', { save: function (n, j) { return call('bk.save', { name: n, json: j }); }, list: function () { return call('bk.list'); }, read: function (n) { return call('bk.read', { name: n }); }, open: function () { return call('bk.open'); }, mailInfo: function () { return call('bk.mailInfo'); }, mailSet: function (o) { return call('bk.mailSet', o); }, mailNow: function () { return call('bk.mailNow'); }, mailOff: function () { return call('bk.mailOff'); } });
  def('dalalaPrint', { printers: function () { return call('prn.list'); }, print: function (html, o) { o = o || {}; return call('prn.print', { html: html, deviceName: o.deviceName || '', copies: o.copies || 1, paper: o.paper || 80 }); } });
  def('dalalaFiles', { onSaved: function (cb) { window.__dalalaSaved = cb; }, openLast: function () { return call('file.openLast'); } });
 })();

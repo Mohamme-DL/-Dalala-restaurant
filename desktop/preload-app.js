@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('dalalaPrint', Object.freeze({ list: () => ipcRe
 contextBridge.exposeInMainWorld('dalalaBackup', Object.freeze({
   save: (name, json) => ipcRenderer.invoke('bk:save', name, json), list: () => ipcRenderer.invoke('bk:list'),
   read: name => ipcRenderer.invoke('bk:read', name), open: () => ipcRenderer.invoke('bk:open'),
+  mailInfo: () => ipcRenderer.invoke('bk:mailInfo'), mailSet: o => ipcRenderer.invoke('bk:mailSet', o), mailNow: () => ipcRenderer.invoke('bk:mailNow'), mailOff: () => ipcRenderer.invoke('bk:mailOff'),
 }));
 // after a file is saved: the app can offer to open it
 contextBridge.exposeInMainWorld('dalalaFiles', Object.freeze({ onSaved: cb => ipcRenderer.on('file:saved', (_e, p) => cb(String(p))), openLast: () => ipcRenderer.invoke('file:openLast') }));

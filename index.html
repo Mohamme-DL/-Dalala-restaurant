@@ -565,8 +565,48 @@ const Backup = {
   available() { return !!this.bridge(); },
   /** one file per day (latest state of the day), the desktop app keeps the last 30 */
   async auto(force) {
-    const b = this.bridge(); if (!b || (!force && S().autoBackup === false) || !DB) return false;
+    const b = this.bridge(); if (!b || !DB) return false;
+    if (!force && S().autoBackup === false && !(await this.mailOn())) return false;
     try { Store.saveNow(); const ok = await b.save('auto-' + dayKey(Date.now()), JSON.stringify(DB)); if (ok) this.last = Date.now(); return ok; } catch (e) { return false; }
+  },
+  async mailOn() { const b = this.bridge(); if (!b || !b.mailInfo) return false; try { return !!(await b.mailInfo()).on; } catch (e) { return false; } },
+  /* ---- daily copy by email ---- */
+  mailCard() {
+    const b = this.bridge(); if (!b || !b.mailInfo) return '';
+    return `<div class="mailbk my-3 p-3 rounded-xl border border-slate-700"><div class="text-sm font-bold mb-1"><i class="fa-solid fa-envelope text-teal-400"></i> نسخة يومية بالبريد</div>
+      <p class="text-[11px] text-slate-400 mb-2 leading-relaxed">تُرسل نسخة مضغوطة مرة كل يوم عند توفر الإنترنت، لتبقى بياناتك لو تعطل الجهاز أو سُرق. في Gmail استخدم «كلمة مرور التطبيقات» (16 حرفاً) وليست كلمة مرورك العادية. الملف غير مشفر.</p>
+      <div class="grid sm:grid-cols-2 gap-2">
+        <div><label class="lbl">بريد الإرسال</label><input class="inp" dir="ltr" type="email" data-m="user"></div>
+        <div><label class="lbl">كلمة مرور التطبيق</label><input class="inp" dir="ltr" type="password" data-m="pass" autocomplete="new-password"></div>
+        <div class="sm:col-span-2"><label class="lbl">يُستلم على (اتركه فارغاً لنفس البريد)</label><input class="inp" dir="ltr" type="email" data-m="to"></div>
+      </div>
+      <details class="mt-2 text-xs text-slate-400"><summary class="cursor-pointer">إعدادات الخادم (لغير Gmail وOutlook وYahoo)</summary>
+        <div class="grid grid-cols-2 gap-2 mt-2"><div><label class="lbl">خادم SMTP</label><input class="inp" dir="ltr" data-m="host"></div><div><label class="lbl">المنفذ</label><input class="inp" dir="ltr" data-m="port" placeholder="587"></div></div></details>
+      <div class="flex flex-wrap gap-2 mt-2"><button class="btn-primary text-xs" data-mset>حفظ وإرسال</button><button class="btn-ghost text-xs" data-mnow>إرسال الآن</button><button class="btn-ghost text-xs text-rose-300" data-moff>إيقاف</button></div>
+      <div class="text-xs mt-2" data-mstat></div></div>`;
+  },
+  async mailBind(el) {
+    const b = this.bridge(); if (!el || !b || !b.mailInfo) return;
+    const q = k => $(`[data-m="${k}"]`, el);
+    const show = (i, fill) => {
+      if (!i) return;
+      if (i.fail) { toast(i.fail, 'error'); return; }
+      if (fill) ['user', 'to', 'host', 'port'].forEach(k => { q(k).value = i[k] || ''; });
+      q('pass').placeholder = i.hasPass ? 'محفوظة' : '';
+      $('[data-mnow]', el).disabled = $('[data-moff]', el).disabled = !i.on;
+      const s = $('[data-mstat]', el);
+      s.className = 'text-xs mt-2 ' + (i.error ? 'text-rose-300' : 'text-slate-400');
+      s.textContent = i.sending ? 'جارٍ الإرسال…' : i.error ? 'تعذر الإرسال: ' + i.error : !i.on ? 'غير مفعّلة' : i.last ? 'آخر إرسال ناجح: \u2066' + i.last + '\u2069' : 'مفعّلة، لم تُرسل بعد';
+      if (i.sending) setTimeout(async () => { if (el.isConnected) show(await b.mailInfo()); }, 3000);
+    };
+    $('[data-mset]', el).onclick = async () => {
+      await this.auto(true);
+      const o = { store: S().name || '' }; ['user', 'pass', 'to', 'host', 'port'].forEach(k => { o[k] = q(k).value.trim(); });
+      const i = await b.mailSet(o); show(i, !(i && i.fail)); if (i && !i.fail) q('pass').value = '';
+    };
+    $('[data-mnow]', el).onclick = async () => { await this.auto(true); show(await b.mailNow()); };
+    $('[data-moff]', el).onclick = async () => { show(await b.mailOff(), true); };
+    show(await b.mailInfo(), true);
   },
   /** safety copy before a risky action (restore / wipe / reset) */
   async snapshot(label) {
@@ -2943,11 +2983,11 @@ VIEWS.settings = (el) => {
     <div class="card p-5"><h3 class="font-bold mb-4"><i class="fa-solid fa-database text-teal-400"></i> البيانات والنسخ الاحتياطي</h3>
       ${Backup.available() ? `${sw('autoBackup', 'نسخ احتياطي تلقائي يومي', 'نسخة كل يوم تُحدَّث كل 20 دقيقة، ويُحتفظ بآخر 30 يوماً')}
       <div class="my-3"><div class="text-xs font-bold text-slate-300 mb-1">النسخ المحفوظة على هذا الجهاز</div><div id="bkList" class="max-h-52 overflow-y-auto"></div>
-      <button class="btn-ghost text-xs mt-2" onclick="window.dalalaBackup.open()"><i class="fa-solid fa-folder-open"></i> فتح مجلد النسخ</button></div>` : ''}
+      <button class="btn-ghost text-xs mt-2" onclick="window.dalalaBackup.open()"><i class="fa-solid fa-folder-open"></i> فتح مجلد النسخ</button></div>${Backup.mailCard()}` : ''}
       <p class="text-xs text-slate-400 mb-3 leading-relaxed">${Store.isDesktop ? 'البيانات محفوظة على جهازك في ملف، ويتم أخذ نسخة احتياطية تلقائية يومياً.' : 'البيانات محفوظة داخل المتصفح على هذا الجهاز. خذ نسخة احتياطية بانتظام!'}<br>الفواتير: <b class="num">${DB.orders.length}</b> — الأصناف: <b class="num">${DB.products.length}</b> — حجم البيانات: <b class="num">${(JSON.stringify(DB).length / 1024).toFixed(0)} KB</b></p>
       <div class="flex flex-wrap gap-2">
         <button class="btn-primary text-xs" onclick="Cfg.backup()"><i class="fa-solid fa-download"></i> تنزيل نسخة احتياطية</button>
-        <label class="btn-ghost text-xs cursor-pointer"><i class="fa-solid fa-upload"></i> استعادة نسخة<input type="file" accept=".json,application/json" class="hidden" onchange="Cfg.restore(this)"></label>
+        <label class="btn-ghost text-xs cursor-pointer"><i class="fa-solid fa-upload"></i> استعادة نسخة<input type="file" accept=".json,.gz,application/json,application/gzip" class="hidden" onchange="Cfg.restore(this)"></label>
         ${Store.isDesktop ? `<button class="btn-ghost text-xs" onclick="window.dalala.openDataFolder()"><i class="fa-solid fa-folder-open"></i> فتح مجلد البيانات</button>` : ''}
         <button class="btn-ghost text-xs text-amber-300" onclick="Cfg.clearSales()"><i class="fa-solid fa-broom"></i> مسح المبيعات فقط</button>
         <button class="btn-ghost text-xs text-rose-300" onclick="Cfg.reset()"><i class="fa-solid fa-triangle-exclamation"></i> ضبط المصنع</button></div>
@@ -2955,7 +2995,7 @@ VIEWS.settings = (el) => {
     </div>
     </div>
     <p class="text-center text-xs text-slate-600 mt-6">منظومة دلالة للمطاعم والكافيهات — الإصدار ${APP_VERSION}</p>`;
-  Backup.renderList($('#bkList'));
+  Backup.renderList($('#bkList')); Backup.mailBind($('.mailbk'));
   if (PRN() && PRN().printers) PRN().printers().then(list => { list = (list || []).map(x => typeof x === 'string' ? { name: x } : x);
     [['prnR', 'printerName'], ['prnA4', 'a4Printer'], ['prnK1', 'kitchenPrinter'], ['prnK2', 'kitchenPrinter2'], ['prnK3', 'kitchenPrinter3'], ['prnK4', 'kitchenPrinter4']].forEach(([id, key]) => { const sel = $('#' + id); if (!sel) return; const cur = s[key]; list.filter(p => id !== 'prnR' || p.name === cur || !(Printer.isA4Name(p.displayName || p.name) || /pdf|xps|onenote|fax/i.test(p.name))).forEach(p => sel.insertAdjacentHTML('beforeend', `<option ${p.name === cur ? 'selected' : ''}>${esc(p.name)}</option>`)); });
     Printer._pl = list; Cfg.prnNote();
@@ -3445,7 +3485,7 @@ const Cfg = {
   async restore(inp) {
     const f = inp.files[0]; if (!f) return;
     try {
-      const data = JSON.parse(await readFileAs(f));
+      const data = JSON.parse(/\.gz$/i.test(f.name) ? await new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text() : await readFileAs(f));
       if (!data.settings || !data.products) throw new Error('bad');
       if (!App.isAdmin() && !(await requireAdmin('استعادة نسخة احتياطية'))) return;
       if (!(await confirmBox('سيتم استبدال كل البيانات الحالية بالنسخة المختارة. متأكد؟', { danger: true, ok: 'استعادة' }))) return;
