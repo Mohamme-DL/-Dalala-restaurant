@@ -13,6 +13,8 @@ for k in full demo; do
   [ $k = full ] && SRC=$FULL || SRC=$DEMO
   7z x -y -o"$W/$k" "$SRC" >/dev/null
   rm -rf "$W/$k/\$PLUGINSDIR" "$W/$k/uninstall.exe"
+  # PS_BASE=<git ref of the previous release>: carry the repo's ps1 changes into the packaged ps1 (the demo one has its own extra code, so merge instead of copy)
+  if [ -n "$PS_BASE" ]; then python3 "$REPO/webview2/tools/merge_ps1.py" "$REPO" "$PS_BASE" "$W/$k/DalalaRestaurant.ps1" || exit 1; fi
   sed -i "s/const APP_VERSION = '[0-9.]*'/const APP_VERSION = '$VER'/" "$REPO/index.html"
   [ -n "$CORE" ] && cp "$CORE" "$W/$k/DalalaCore.dll"   # optional: freshly compiled server DLL
   grep -q QrRoot "$W/$k/DalalaRestaurant.ps1" || sed -i "s|^\( *\)try { \$global:NetSrv.WebRoot = (Join-Path \$web .waiter.) } catch {}|&\n\1try { \$global:NetSrv.QrRoot = (Join-Path \$web 'qr') } catch {}|" "$W/$k/DalalaRestaurant.ps1"
